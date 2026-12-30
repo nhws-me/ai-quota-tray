@@ -18,6 +18,8 @@ Popup window (right-click -> "ดูรายละเอียดทั้ง�
 
 from __future__ import annotations
 
+import ctypes
+import sys
 import threading
 import time
 
@@ -27,6 +29,48 @@ from icon_render import build_combined_tooltip, render_meter_icon
 from popup_ui import run_popup
 from providers import UsageSnapshot, fetch_all_usage
 from theme import REFRESH_INTERVAL_SECONDS, log_error
+
+MUTEX_NAME = r"Local\ai_quota_tray_single_instance"
+ERROR_ALREADY_EXISTS = 183
+
+
+def acquire_single_instance_lock(name: str = MUTEX_NAME) -> tuple[bool, int | None]:
+    """Acquire a Windows named mutex to prevent duplicate tray instances.
+
+    Returns (acquired, handle). On non-Windows platforms returns (True, None).
+    """
+    if sys.platform != "win32":
+        return True, None
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = ctypes.c_bool
+
+        handle = kernel32.CreateMutexW(None, False, name)
+        if not handle:
+            log_error(f"CreateMutexW failed with error {ctypes.get_last_error()}")
+            return True, None
+        if ctypes.get_last_error() == ERROR_ALREADY_EXISTS:
+            kernel32.CloseHandle(handle)
+            return False, None
+        return True, handle
+    except Exception as exc:
+        log_error(f"Single-instance lock error: {exc}")
+        return True, None
+
+
+def release_single_instance_lock(handle: int | None) -> None:
+    if sys.platform != "win32" or not handle:
+        return
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = ctypes.c_bool
+        kernel32.CloseHandle(handle)
+    except Exception:
+        pass
 
 
 class AgyTrayApp:
@@ -150,8 +194,14 @@ class AgyTrayApp:
 
 
 def main() -> None:
-    app = AgyTrayApp()
-    app.run()
+    acquired, mutex_handle = acquire_single_instance_lock()
+    if not acquired:
+        return
+    try:
+        app = AgyTrayApp()
+        app.run()
+    finally:
+        release_single_instance_lock(mutex_handle)
 
 
 if __name__ == "__main__":

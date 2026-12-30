@@ -55,15 +55,35 @@ BUNDLED_FONT_FILES = [
     os.path.join(FONTS_DIR, "IBMPlexSansThai-Bold.ttf"),
 ]
 LOG_PATH = os.path.join(BASE_DIR, "agy_tray.log")
+MAX_LOG_BYTES = 256 * 1024  # 256 KB
 
 _fonts_registered = False
+
+
+def _trim_log_if_needed(incoming_bytes: int = 0) -> None:
+    """Keep only the most recent portion of agy_tray.log when exceeding MAX_LOG_BYTES."""
+    if not os.path.isfile(LOG_PATH):
+        return
+    if os.path.getsize(LOG_PATH) + incoming_bytes <= MAX_LOG_BYTES:
+        return
+    keep_bytes = max(1, (MAX_LOG_BYTES // 2) - incoming_bytes)
+    with open(LOG_PATH, "rb") as f:
+        data = f.read()
+    tail = data[-keep_bytes:]
+    newline_idx = tail.find(b"\n")
+    if newline_idx != -1 and newline_idx + 1 < len(tail):
+        tail = tail[newline_idx + 1 :]
+    with open(LOG_PATH, "wb") as f:
+        f.write(tail)
 
 
 def log_error(message: str) -> None:
     try:
         ts = dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        line = f"[{ts}] {message}\n"
+        _trim_log_if_needed(len(line.encode("utf-8")))
         with open(LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(f"[{ts}] {message}\n")
+            f.write(line)
     except Exception:
         pass
 
