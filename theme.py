@@ -27,14 +27,9 @@ COLOR_CIRCLE_BG = (17, 24, 39, 255)     # #111827
 COLOR_RING_TRACK = (55, 65, 81, 255)    # #374151
 
 # Popup UI palette
-POPUP_FONT_FAMILY = "IBM Plex Sans Thai"
+POPUP_FONT_FAMILY = "Leelawadee UI"
 POPUP_FONT_FALLBACK = "Segoe UI"
-POPUP_FONT_CHOICES = (
-    "IBM Plex Sans Thai",
-    "Leelawadee UI",
-    "Tahoma",
-    "Segoe UI",
-)
+POPUP_TAB_KEYS = ("agy", "copilot", "openai", "claude")
 
 HEX_BG = "#1C1C1F"
 HEX_CARD = "#26262B"
@@ -90,25 +85,24 @@ def save_settings(updates: dict) -> None:
         log_error(f"Failed to save settings: {exc}")
 
 
-def get_popup_font_family() -> str:
-    chosen = load_settings().get("font_family")
-    if isinstance(chosen, str) and chosen in POPUP_FONT_CHOICES:
-        return chosen
+def resolve_popup_font(available_fonts: set[str]) -> str:
+    if POPUP_FONT_FAMILY in available_fonts:
+        return POPUP_FONT_FAMILY
+    if POPUP_FONT_FALLBACK in available_fonts:
+        return POPUP_FONT_FALLBACK
     return POPUP_FONT_FAMILY
 
 
-def set_popup_font_family(font_name: str) -> None:
-    if font_name in POPUP_FONT_CHOICES:
-        save_settings({"font_family": font_name})
+def get_last_popup_tab() -> str:
+    chosen = load_settings().get("last_tab")
+    if isinstance(chosen, str) and chosen in POPUP_TAB_KEYS:
+        return chosen
+    return POPUP_TAB_KEYS[0]
 
 
-def resolve_popup_font(available_fonts: set[str], preferred: Optional[str] = None) -> str:
-    target = preferred if preferred in POPUP_FONT_CHOICES else get_popup_font_family()
-    if target in available_fonts:
-        return target
-    if POPUP_FONT_FALLBACK in available_fonts:
-        return POPUP_FONT_FALLBACK
-    return target
+def set_last_popup_tab(tab_key: str) -> None:
+    if tab_key in POPUP_TAB_KEYS:
+        save_settings({"last_tab": tab_key})
 
 
 def _trim_log_if_needed(incoming_bytes: int = 0) -> None:
