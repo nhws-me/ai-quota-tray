@@ -1,12 +1,14 @@
 """Minimal Windows 11 System Tray AI quota monitor.
 
 System Tray (always visible):
-  - Two transparent icons for Antigravity (agy): 5H and WK
-  - Font: Segoe UI Bold
+  - Single dark rounded-square badge showing Antigravity (agy):
+      Top row:    5H remaining quota (%)
+      Bottom row: WK remaining quota (%)
+  - Font: Segoe UI Bold, high-contrast colors on dark background (#111827)
   - Color: Green (>= 50%), Yellow (>= 20%), Red (< 20%), Gray (unavailable)
 
 Tooltip (<= 127 chars):
-  - agy % and reset time + brief summary of Copilot / OpenAI / Claude if available
+  - agy 5H/WK % and reset time + brief summary of Copilot / OpenAI / Claude
 
 Popup window (right-click -> "ดูรายละเอียดทั้งหมด"):
   - Minimal frameless dark tkinter card at bottom-right above the Taskbar
@@ -38,12 +40,13 @@ SUBPROCESS_TIMEOUT_SECONDS = 30
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 MAX_TOOLTIP_LEN = 127  # Windows NOTIFYICONDATA.szTip limit
 
-COLOR_GREEN = (34, 197, 94, 255)
-COLOR_YELLOW = (250, 204, 21, 255)
-COLOR_RED = (239, 68, 68, 255)
-COLOR_GRAY = (156, 163, 175, 255)
-COLOR_LABEL = (229, 231, 235, 255)
-COLOR_STROKE = (0, 0, 0, 180)
+COLOR_GREEN = (74, 222, 128, 255)   # #4ADE80 - high contrast on dark badge
+COLOR_YELLOW = (253, 224, 71, 255)  # #FDE047
+COLOR_RED = (248, 113, 113, 255)    # #F87171
+COLOR_GRAY = (209, 213, 219, 255)   # #D1D5DB
+COLOR_BADGE_BG = (17, 24, 39, 255)  # #111827
+COLOR_BADGE_BORDER = (55, 65, 81, 255)  # #374151
+COLOR_DIVIDER = (75, 85, 99, 255)   # #4B5563
 
 HEX_BG = "#1C1C1F"
 HEX_CARD = "#26262B"
@@ -121,53 +124,49 @@ def hex_for_percent(pct: Optional[int]) -> str:
     return HEX_RED
 
 
-def render_icon(label: str, pct: Optional[int]) -> Image.Image:
-    """Render a transparent 64x64 RGBA icon with a small label and big percentage number."""
+def _draw_centered_value(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    y_top: int,
+    y_bottom: int,
+    fill: tuple[int, int, int, int],
+) -> None:
+    if len(text) >= 3:
+        font_size = 24
+    else:
+        font_size = 28
+    font = load_font(font_size)
+    bbox = draw.textbbox((0, 0), text, font=font)
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+    x = (ICON_SIZE - tw) // 2 - bbox[0]
+    y = y_top + ((y_bottom - y_top) - th) // 2 - bbox[1]
+    draw.text((x, y), text, font=font, fill=fill)
+
+
+def render_combined_icon(pct_5h: Optional[int], pct_wk: Optional[int]) -> Image.Image:
+    """Render a single 64x64 dark rounded badge with 5H on top and WK on bottom."""
     img = Image.new("RGBA", (ICON_SIZE, ICON_SIZE), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
-    color = color_for_percent(pct)
 
-    # Top label ("5H" or "WK")
-    label_font = load_font(18)
-    l_bbox = draw.textbbox((0, 0), label, font=label_font, stroke_width=1)
-    l_w = l_bbox[2] - l_bbox[0]
-    l_x = (ICON_SIZE - l_w) // 2 - l_bbox[0]
-    l_y = 2 - l_bbox[1]
-    draw.text(
-        (l_x, l_y),
-        label,
-        font=label_font,
-        fill=COLOR_LABEL,
-        stroke_width=1,
-        stroke_fill=COLOR_STROKE,
+    # Dark rounded-square background so bright numbers pop on any taskbar color
+    draw.rounded_rectangle(
+        (0, 0, ICON_SIZE - 1, ICON_SIZE - 1),
+        radius=12,
+        fill=COLOR_BADGE_BG,
+        outline=COLOR_BADGE_BORDER,
+        width=2,
     )
 
-    # Main value ("94", "100", "--")
-    value_text = "--" if pct is None else str(pct)
-    if len(value_text) >= 3:
-        font_size = 34
-    elif len(value_text) == 2:
-        font_size = 42
-    else:
-        font_size = 44
+    # Subtle divider line between 5H (top) and WK (bottom)
+    mid_y = ICON_SIZE // 2
+    draw.line((10, mid_y, ICON_SIZE - 10, mid_y), fill=COLOR_DIVIDER, width=2)
 
-    value_font = load_font(font_size)
-    v_bbox = draw.textbbox((0, 0), value_text, font=value_font, stroke_width=2)
-    v_w = v_bbox[2] - v_bbox[0]
-    v_h = v_bbox[3] - v_bbox[1]
-    v_x = (ICON_SIZE - v_w) // 2 - v_bbox[0]
-    area_top = 19
-    area_height = ICON_SIZE - area_top - 2
-    v_y = area_top + (area_height - v_h) // 2 - v_bbox[1]
+    text_5h = "--" if pct_5h is None else str(pct_5h)
+    text_wk = "--" if pct_wk is None else str(pct_wk)
 
-    draw.text(
-        (v_x, v_y),
-        value_text,
-        font=value_font,
-        fill=color,
-        stroke_width=2,
-        stroke_fill=COLOR_STROKE,
-    )
+    _draw_centered_value(draw, text_5h, 2, mid_y - 1, color_for_percent(pct_5h))
+    _draw_centered_value(draw, text_wk, mid_y + 1, ICON_SIZE - 2, color_for_percent(pct_wk))
     return img
 
 
@@ -460,10 +459,17 @@ def _brief_other_summary(snap: UsageSnapshot) -> str:
     return "\n".join(parts)
 
 
-def build_tooltip(label: str, bucket: QuotaItem, snap: UsageSnapshot) -> str:
-    if snap.agy_error or bucket.pct is None:
-        return truncate_tooltip(f"agy {label}: โหลดไม่ได้\nคลิกขวาเพื่อลองรีเฟรช")
-    lines = [f"agy {label}: {bucket.pct}% (รีเซ็ต {format_reset_time(bucket.reset_time, compact=True)})"]
+def build_combined_tooltip(snap: UsageSnapshot) -> str:
+    if snap.agy_error or (snap.agy_5h.pct is None and snap.agy_wk.pct is None):
+        return truncate_tooltip("agy: โหลดไม่ได้\nคลิกขวาเพื่อลองรีเฟรช")
+    r5 = format_reset_time(snap.agy_5h.reset_time, compact=True)
+    rw = format_reset_time(snap.agy_wk.reset_time, compact=True)
+    p5 = "--" if snap.agy_5h.pct is None else f"{snap.agy_5h.pct}%"
+    pw = "--" if snap.agy_wk.pct is None else f"{snap.agy_wk.pct}%"
+    lines = [
+        f"5H: {p5} (รีเซ็ต {r5})",
+        f"WK: {pw} (รีเซ็ต {rw})",
+    ]
     summary = _brief_other_summary(snap)
     if summary:
         lines.append(summary)
@@ -503,16 +509,10 @@ class AgyTrayApp:
             pystray.MenuItem("ออกจากโปรแกรม", self._on_quit),
         )
 
-        self.icon_5h = pystray.Icon(
-            "agy_quota_5h",
-            render_icon("5H", None),
-            "agy 5H: กำลังโหลด...",
-            menu,
-        )
-        self.icon_wk = pystray.Icon(
-            "agy_quota_wk",
-            render_icon("WK", None),
-            "agy WK: กำลังโหลด...",
+        self.icon = pystray.Icon(
+            "ai_quota_tray",
+            render_combined_icon(None, None),
+            "agy: กำลังโหลด...",
             menu,
         )
 
@@ -543,17 +543,17 @@ class AgyTrayApp:
             root.attributes("-topmost", True)
             root.configure(bg=HEX_BORDER)
 
-            outer = tk.Frame(root, bg=HEX_BG, padx=14, pady=12)
+            outer = tk.Frame(root, bg=HEX_BG, padx=18, pady=15)
             outer.pack(fill="both", expand=True, padx=1, pady=1)
 
             # Header
             header = tk.Frame(outer, bg=HEX_BG)
-            header.pack(fill="x", pady=(0, 8))
+            header.pack(fill="x", pady=(0, 12))
 
             tk.Label(
                 header,
                 text="โควต้า AI",
-                font=("Segoe UI", 11, "bold"),
+                font=("Segoe UI", 15, "bold"),
                 fg=HEX_TEXT,
                 bg=HEX_BG,
             ).pack(side="left")
@@ -561,11 +561,11 @@ class AgyTrayApp:
             close_btn = tk.Label(
                 header,
                 text="✕",
-                font=("Segoe UI", 10),
+                font=("Segoe UI", 13),
                 fg=HEX_MUTED,
                 bg=HEX_BG,
                 cursor="hand2",
-                padx=4,
+                padx=6,
             )
             close_btn.pack(side="right")
             close_btn.bind("<Button-1>", lambda e: root.destroy())
@@ -573,14 +573,14 @@ class AgyTrayApp:
             refresh_btn = tk.Label(
                 header,
                 text="↻ รีเฟรช",
-                font=("Segoe UI", 8),
-                fg=HEX_MUTED,
+                font=("Segoe UI", 10),
+                fg=HEX_TEXT,
                 bg=HEX_CARD,
                 cursor="hand2",
-                padx=8,
-                pady=2,
+                padx=10,
+                pady=3,
             )
-            refresh_btn.pack(side="right", padx=(0, 6))
+            refresh_btn.pack(side="right", padx=(0, 8))
 
             body = tk.Frame(outer, bg=HEX_BG)
             body.pack(fill="both", expand=True)
@@ -589,11 +589,11 @@ class AgyTrayApp:
             tk.Label(
                 outer,
                 textvariable=footer_var,
-                font=("Segoe UI", 8),
+                font=("Segoe UI", 9),
                 fg=HEX_MUTED,
                 bg=HEX_BG,
                 anchor="w",
-            ).pack(fill="x", pady=(8, 0))
+            ).pack(fill="x", pady=(10, 0))
 
             def render_body() -> None:
                 for child in body.winfo_children():
@@ -606,29 +606,29 @@ class AgyTrayApp:
                     tk.Label(
                         body,
                         text="กำลังโหลดข้อมูล...",
-                        font=("Segoe UI", 9),
+                        font=("Segoe UI", 11),
                         fg=HEX_MUTED,
                         bg=HEX_BG,
-                    ).pack(anchor="w", pady=8)
+                    ).pack(anchor="w", pady=10)
                 else:
                     for prov in snap.providers:
-                        card = tk.Frame(body, bg=HEX_CARD, padx=10, pady=7)
-                        card.pack(fill="x", pady=(0, 6))
+                        card = tk.Frame(body, bg=HEX_CARD, padx=14, pady=10)
+                        card.pack(fill="x", pady=(0, 8))
 
                         tk.Label(
                             card,
                             text=prov.name,
-                            font=("Segoe UI", 9, "bold"),
+                            font=("Segoe UI", 12, "bold"),
                             fg=HEX_TEXT,
                             bg=HEX_CARD,
                             anchor="w",
-                        ).pack(fill="x", pady=(0, 3 if prov.items else 0))
+                        ).pack(fill="x", pady=(0, 5 if prov.items else 0))
 
                         if not prov.available or not prov.items:
                             tk.Label(
                                 card,
                                 text=prov.note or "N/A",
-                                font=("Segoe UI", 8),
+                                font=("Segoe UI", 10),
                                 fg=HEX_MUTED,
                                 bg=HEX_CARD,
                                 anchor="w",
@@ -637,7 +637,7 @@ class AgyTrayApp:
 
                         for item in prov.items:
                             row = tk.Frame(card, bg=HEX_CARD)
-                            row.pack(fill="x", pady=(2, 0))
+                            row.pack(fill="x", pady=(4, 0))
 
                             top_row = tk.Frame(row, bg=HEX_CARD)
                             top_row.pack(fill="x")
@@ -648,7 +648,7 @@ class AgyTrayApp:
                             tk.Label(
                                 top_row,
                                 text=left_txt,
-                                font=("Segoe UI", 8),
+                                font=("Segoe UI", 11),
                                 fg=HEX_TEXT,
                                 bg=HEX_CARD,
                                 anchor="w",
@@ -659,7 +659,7 @@ class AgyTrayApp:
                             tk.Label(
                                 top_row,
                                 text=val_txt,
-                                font=("Segoe UI", 8, "bold"),
+                                font=("Segoe UI", 11, "bold"),
                                 fg=val_color,
                                 bg=HEX_CARD,
                                 anchor="e",
@@ -667,14 +667,14 @@ class AgyTrayApp:
 
                             # Progress bar
                             if item.pct is not None:
-                                bar = tk.Canvas(row, height=4, bg=HEX_BAR_BG, highlightthickness=0, bd=0)
-                                bar.pack(fill="x", pady=(2, 1))
+                                bar = tk.Canvas(row, height=6, bg=HEX_BAR_BG, highlightthickness=0, bd=0)
+                                bar.pack(fill="x", pady=(3, 2))
                                 pct_val = item.pct
                                 bar.bind(
                                     "<Configure>",
                                     lambda e, c=bar, p=pct_val, col=val_color: (
                                         c.delete("all"),
-                                        c.create_rectangle(0, 0, max(2, int(e.width * p / 100)), e.height, fill=col, width=0),
+                                        c.create_rectangle(0, 0, max(3, int(e.width * p / 100)), e.height, fill=col, width=0),
                                     ),
                                 )
 
@@ -682,7 +682,7 @@ class AgyTrayApp:
                                 tk.Label(
                                     row,
                                     text=f"รีเซ็ต: {format_reset_time(item.reset_time)}",
-                                    font=("Segoe UI", 7),
+                                    font=("Segoe UI", 10),
                                     fg=HEX_MUTED,
                                     bg=HEX_CARD,
                                     anchor="w",
@@ -694,7 +694,7 @@ class AgyTrayApp:
                     footer_var.set("คลิกข้างนอกหรือ Esc เพื่อปิด")
 
                 root.update_idletasks()
-                width = 330
+                width = 400
                 height = root.winfo_reqheight()
                 _, _, right, bottom = get_work_area()
                 x = right - width - 12
@@ -751,27 +751,20 @@ class AgyTrayApp:
                 self._popup_root.after(0, self._popup_root.destroy)
             except Exception:
                 pass
-        for tray_icon in (self.icon_5h, self.icon_wk):
-            try:
-                tray_icon.stop()
-            except Exception as exc:
-                log_error(f"Error stopping icon {tray_icon.name}: {exc}")
+        try:
+            self.icon.stop()
+        except Exception as exc:
+            log_error(f"Error stopping icon {self.icon.name}: {exc}")
 
     def _apply_snapshot(self, snap: UsageSnapshot) -> None:
         with self._state_lock:
             self._snapshot = snap
 
         try:
-            self.icon_5h.icon = render_icon("5H", snap.agy_5h.pct)
-            self.icon_5h.title = build_tooltip("5H", snap.agy_5h, snap)
+            self.icon.icon = render_combined_icon(snap.agy_5h.pct, snap.agy_wk.pct)
+            self.icon.title = build_combined_tooltip(snap)
         except Exception as exc:
-            log_error(f"Error updating 5H icon: {exc}")
-
-        try:
-            self.icon_wk.icon = render_icon("WK", snap.agy_wk.pct)
-            self.icon_wk.title = build_tooltip("WK", snap.agy_wk, snap)
-        except Exception as exc:
-            log_error(f"Error updating WK icon: {exc}")
+            log_error(f"Error updating tray icon: {exc}")
 
     def _refresh_once(self) -> None:
         if not self._refresh_lock.acquire(blocking=False):
@@ -794,13 +787,9 @@ class AgyTrayApp:
         worker = threading.Thread(target=self._worker_loop, name="agy-refresh", daemon=True)
         worker.start()
 
-        wk_thread = threading.Thread(target=self.icon_wk.run, name="agy-icon-wk", daemon=True)
-        wk_thread.start()
-
-        self.icon_5h.run()
+        self.icon.run()
         self._stop_event.set()
         self._refresh_event.set()
-        wk_thread.join(timeout=2.0)
 
 
 def main() -> None:
