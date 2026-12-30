@@ -16,6 +16,7 @@
 - `icon_render.py` — วาดไอคอนสี่เหลี่ยม Meter (`5H` ตัวเลขขาวตรงกลาง + ขอบ `WK` วิ่ง 4 ด้าน สี 4 ระดับ) และสร้าง Tooltip (≤127 ตัวอักษร)
 - `popup_ui.py` — หน้าต่าง Popup `tkinter` มุมขวาล่างเหนือ Taskbar (auto-close เมื่อคลิกนอกหน้าต่าง/กด Esc)
 - `fonts/` — ฟอนต์ `IBMPlexSansThai-Regular.ttf` และ `IBMPlexSansThai-Bold.ttf`
+- `assets/` — ไอคอน `app.ico` สำหรับใช้กับ Shortcut ใน Start Menu / `shell:startup`
 - `requirements.txt` — รายการไลบรารี Python (`pystray`, `pillow`)
 - `README.md` — คู่มือติดตั้ง/ใช้งาน และวิธีวาง Shortcut ใน `shell:startup`
 - `AGENTS.md` — กฎการทำงานของ AI ในโปรเจ็กต์นี้

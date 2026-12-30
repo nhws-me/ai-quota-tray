@@ -41,3 +41,4 @@ pythonw agy_tray.py
    "C:\Path\To\pythonw.exe" "C:\Path\To\agy_tray.py"
    ```
 4. กด Next → ตั้งชื่อ → Finish
+5. *(ตัวเลือก) เปลี่ยนไอคอนให้ Shortcut:* คลิกขวาที่ Shortcut → **Properties** → แท็บ **Shortcut** → ปุ่ม **Change Icon...** → กด **Browse...** แล้วเลือกไฟล์ `assets\app.ico` ในโฟลเดอร์โปรเจ็กต์ → กด **OK** ทั้งสองหน้าต่าง

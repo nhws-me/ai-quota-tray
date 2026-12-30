@@ -13,8 +13,12 @@ from theme import (
     HEX_BG,
     HEX_BORDER,
     HEX_CARD,
+    HEX_GREEN,
     HEX_MUTED,
+    HEX_ORANGE,
+    HEX_RED,
     HEX_TEXT,
+    HEX_YELLOW,
     POPUP_FONT_FALLBACK,
     POPUP_FONT_FAMILY,
     hex_for_percent,
@@ -100,6 +104,48 @@ def run_popup(
         body = tk.Frame(outer, bg=HEX_BG)
         body.pack(fill="both", expand=True)
 
+        # Divider + legend (5H / WK & 4-tier color key)
+        tk.Frame(outer, bg=HEX_BORDER, height=1).pack(fill="x", pady=(4, 8))
+
+        tk.Label(
+            outer,
+            text="ไอคอน Tray: ตัวเลข = 5H (5 ชม.) · กรอบ = WK (สัปดาห์)",
+            font=(popup_font, 9),
+            fg=HEX_MUTED,
+            bg=HEX_BG,
+            anchor="w",
+        ).pack(fill="x")
+
+        legend_row = tk.Frame(outer, bg=HEX_BG)
+        legend_row.pack(fill="x", pady=(2, 0))
+        tk.Label(
+            legend_row,
+            text="เกณฑ์สี:",
+            font=(popup_font, 9),
+            fg=HEX_MUTED,
+            bg=HEX_BG,
+        ).pack(side="left", padx=(0, 6))
+        for dot_color, tier_label in (
+            (HEX_GREEN, "75–100"),
+            (HEX_YELLOW, "50–74"),
+            (HEX_ORANGE, "25–49"),
+            (HEX_RED, "0–24"),
+        ):
+            tk.Label(
+                legend_row,
+                text="●",
+                font=(popup_font, 9),
+                fg=dot_color,
+                bg=HEX_BG,
+            ).pack(side="left")
+            tk.Label(
+                legend_row,
+                text=tier_label,
+                font=(popup_font, 9),
+                fg=HEX_MUTED,
+                bg=HEX_BG,
+            ).pack(side="left", padx=(2, 8))
+
         footer_var = tk.StringVar(value="")
         tk.Label(
             outer,
@@ -108,7 +154,7 @@ def run_popup(
             fg=HEX_MUTED,
             bg=HEX_BG,
             anchor="w",
-        ).pack(fill="x", pady=(10, 0))
+        ).pack(fill="x", pady=(6, 0))
 
         def render_body() -> None:
             for child in body.winfo_children():
