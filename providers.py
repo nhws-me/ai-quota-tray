@@ -49,7 +49,14 @@ def find_exe(name: str, extra_paths: list[str] | None = None) -> Optional[str]:
 
 def find_agy_exe() -> Optional[str]:
     local_app_data = os.environ.get("LOCALAPPDATA", "")
-    return find_exe("agy", [os.path.join(local_app_data, "agy", "bin", "agy.exe")])
+    home_dir = os.path.expanduser("~")
+    return find_exe(
+        "agy",
+        [
+            os.path.join(local_app_data, "agy", "bin", "agy.exe"),
+            os.path.join(home_dir, ".gemini", "bin", "agy.exe"),
+        ],
+    )
 
 
 def find_gh_exe() -> Optional[str]:
