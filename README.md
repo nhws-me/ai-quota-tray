@@ -1,4 +1,4 @@
-# agy-quota-tray
+# ai-quota-tray
 
 สคริปต์ Python แสดงโควต้า AI แบบมินิมอลบน **Windows 11 System Tray**
 
