@@ -1,17 +1,17 @@
 """Minimal Windows 11 System Tray AI quota monitor.
 
 System Tray (always visible):
-  - Single dark rounded-square badge showing Antigravity (agy):
-      Top row:    5H remaining quota (%)
-      Bottom row: WK remaining quota (%)
-  - Font: Segoe UI Bold, high-contrast colors on dark background (#111827)
-  - Color: Green (>= 50%), Yellow (>= 20%), Red (< 20%), Gray (unavailable)
+  - Single square meter badge for Antigravity (agy):
+      Center:       5H remaining quota (%) in large bold white
+      Outer border: WK remaining quota (%) filling Bottom -> Right -> Top -> Left
+  - Color tiers: Green (75-100%), Yellow (50-74%), Orange (25-49%), Red (0-24%), Gray (unavailable)
 
 Tooltip (<= 127 chars):
   - agy 5H/WK % and reset time + brief summary of Copilot / OpenAI / Claude
 
 Popup window (right-click -> "ดูรายละเอียดทั้งหมด"):
   - Minimal frameless dark tkinter card at bottom-right above the Taskbar
+  - Font: IBM Plex Sans Thai (falls back to Segoe UI if not installed)
   - Shows agy, GitHub Copilot, OpenAI/Codex, and Claude/Claude Code
   - Auto-closes when clicking outside or pressing Esc
 """
@@ -40,13 +40,17 @@ SUBPROCESS_TIMEOUT_SECONDS = 30
 CREATE_NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
 MAX_TOOLTIP_LEN = 127  # Windows NOTIFYICONDATA.szTip limit
 
-COLOR_GREEN = (74, 222, 128, 255)   # #4ADE80 - high contrast on dark badge
-COLOR_YELLOW = (253, 224, 71, 255)  # #FDE047
-COLOR_RED = (248, 113, 113, 255)    # #F87171
-COLOR_GRAY = (209, 213, 219, 255)   # #D1D5DB
-COLOR_BADGE_BG = (17, 24, 39, 255)  # #111827
-COLOR_BADGE_BORDER = (55, 65, 81, 255)  # #374151
-COLOR_DIVIDER = (75, 85, 99, 255)   # #4B5563
+COLOR_GREEN = (74, 222, 128, 255)   # #4ADE80 (75-100%)
+COLOR_YELLOW = (250, 204, 21, 255)  # #FACC15 (50-74%)
+COLOR_ORANGE = (251, 146, 60, 255)  # #FB923C (25-49%)
+COLOR_RED = (248, 113, 113, 255)    # #F87171 (0-24%)
+COLOR_GRAY = (156, 163, 175, 255)   # #9CA3AF (unavailable)
+COLOR_VALUE_WHITE = (255, 255, 255, 255)
+COLOR_CIRCLE_BG = (17, 24, 39, 255)     # #111827
+COLOR_RING_TRACK = (55, 65, 81, 255)    # #374151
+
+POPUP_FONT_FAMILY = "IBM Plex Sans Thai"
+POPUP_FONT_FALLBACK = "Segoe UI"
 
 HEX_BG = "#1C1C1F"
 HEX_CARD = "#26262B"
@@ -56,6 +60,7 @@ HEX_MUTED = "#A1A1AA"
 HEX_BAR_BG = "#33333B"
 HEX_GREEN = "#22C55E"
 HEX_YELLOW = "#FACC15"
+HEX_ORANGE = "#FB923C"
 HEX_RED = "#EF4444"
 HEX_GRAY = "#9CA3AF"
 
@@ -65,6 +70,30 @@ FONT_CANDIDATES = [
     r"C:\Windows\Fonts\segoeui.ttf",
     r"C:\Windows\Fonts\arialbd.ttf",
 ]
+
+FONTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+BUNDLED_FONT_FILES = [
+    os.path.join(FONTS_DIR, "IBMPlexSansThai-Regular.ttf"),
+    os.path.join(FONTS_DIR, "IBMPlexSansThai-Bold.ttf"),
+]
+_fonts_registered = False
+
+
+def register_bundled_fonts() -> None:
+    """Register bundled TTF fonts privately for this process on Windows (FR_PRIVATE)."""
+    global _fonts_registered
+    if _fonts_registered or sys.platform != "win32":
+        return
+    _fonts_registered = True
+    try:
+        fr_private = 0x10
+        gdi = ctypes.windll.gdi32
+        for path in BUNDLED_FONT_FILES:
+            if os.path.isfile(path):
+                gdi.AddFontResourceExW(path, fr_private, 0)
+    except Exception as exc:
+        log_error(f"Failed to register bundled fonts: {exc}")
+
 
 LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "agy_tray.log")
 
@@ -107,67 +136,100 @@ def load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 def color_for_percent(pct: Optional[int]) -> tuple[int, int, int, int]:
     if pct is None:
         return COLOR_GRAY
-    if pct >= 50:
+    if pct >= 75:
         return COLOR_GREEN
-    if pct >= 20:
+    if pct >= 50:
         return COLOR_YELLOW
+    if pct >= 25:
+        return COLOR_ORANGE
     return COLOR_RED
 
 
 def hex_for_percent(pct: Optional[int]) -> str:
     if pct is None:
         return HEX_GRAY
-    if pct >= 50:
+    if pct >= 75:
         return HEX_GREEN
-    if pct >= 20:
+    if pct >= 50:
         return HEX_YELLOW
+    if pct >= 25:
+        return HEX_ORANGE
     return HEX_RED
 
 
-def _draw_centered_value(
-    draw: ImageDraw.ImageDraw,
-    text: str,
-    y_top: int,
-    y_bottom: int,
-    fill: tuple[int, int, int, int],
-) -> None:
-    if len(text) >= 3:
-        font_size = 24
-    else:
-        font_size = 28
-    font = load_font(font_size)
-    bbox = draw.textbbox((0, 0), text, font=font)
-    tw = bbox[2] - bbox[0]
-    th = bbox[3] - bbox[1]
-    x = (ICON_SIZE - tw) // 2 - bbox[0]
-    y = y_top + ((y_bottom - y_top) - th) // 2 - bbox[1]
-    draw.text((x, y), text, font=font, fill=fill)
+def render_meter_icon(pct_5h: Optional[int], pct_wk: Optional[int]) -> Image.Image:
+    """Render a smooth 64x64 square meter badge (supersampled from 256x256).
 
-
-def render_combined_icon(pct_5h: Optional[int], pct_wk: Optional[int]) -> Image.Image:
-    """Render a single 64x64 dark rounded badge with 5H on top and WK on bottom."""
-    img = Image.new("RGBA", (ICON_SIZE, ICON_SIZE), (0, 0, 0, 0))
+    - Dark filled square background (#111827) for maximum digit area & contrast
+    - Outer square border representing WK remaining %:
+        fills Bottom -> Right -> Top -> Left (25% per side)
+        entire active border uses 4-tier color (75-100 green, 50-74 yellow,
+        25-49 orange, 0-24 red)
+    - Maximized bold white center number representing 5H remaining %
+    """
+    scale = 4
+    size = ICON_SIZE * scale
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
 
-    # Dark rounded-square background so bright numbers pop on any taskbar color
-    draw.rounded_rectangle(
-        (0, 0, ICON_SIZE - 1, ICON_SIZE - 1),
-        radius=12,
-        fill=COLOR_BADGE_BG,
-        outline=COLOR_BADGE_BORDER,
-        width=2,
-    )
+    bw = 18  # Border thickness at 256x256 (~4.5px at 64x64)
 
-    # Subtle divider line between 5H (top) and WK (bottom)
-    mid_y = ICON_SIZE // 2
-    draw.line((10, mid_y, ICON_SIZE - 10, mid_y), fill=COLOR_DIVIDER, width=2)
+    # Dark filled square background
+    draw.rectangle((0, 0, size - 1, size - 1), fill=COLOR_CIRCLE_BG)
 
-    text_5h = "--" if pct_5h is None else str(pct_5h)
-    text_wk = "--" if pct_wk is None else str(pct_wk)
+    # Unfilled track border (dark gray) on all 4 sides
+    draw.rectangle((0, size - bw, size - 1, size - 1), fill=COLOR_RING_TRACK)  # Bottom
+    draw.rectangle((size - bw, 0, size - 1, size - 1), fill=COLOR_RING_TRACK)  # Right
+    draw.rectangle((0, 0, size - 1, bw - 1), fill=COLOR_RING_TRACK)            # Top
+    draw.rectangle((0, 0, bw - 1, size - 1), fill=COLOR_RING_TRACK)            # Left
 
-    _draw_centered_value(draw, text_5h, 2, mid_y - 1, color_for_percent(pct_5h))
-    _draw_centered_value(draw, text_wk, mid_y + 1, ICON_SIZE - 2, color_for_percent(pct_wk))
-    return img
+    # Active WK border filling Bottom -> Right -> Top -> Left
+    if pct_wk is not None and pct_wk > 0:
+        clamped = max(0, min(100, pct_wk))
+        bc = color_for_percent(clamped)
+
+        # 1) Bottom: 0-25% (left -> right)
+        f_bot = min(1.0, clamped / 25.0)
+        if f_bot > 0:
+            x_end = int(round((size - 1) * f_bot))
+            draw.rectangle((0, size - bw, x_end, size - 1), fill=bc)
+
+        # 2) Right: 25-50% (bottom -> top)
+        if clamped > 25:
+            f_right = min(1.0, (clamped - 25) / 25.0)
+            y_start = int(round((size - 1) * (1.0 - f_right)))
+            draw.rectangle((size - bw, y_start, size - 1, size - 1), fill=bc)
+
+        # 3) Top: 50-75% (right -> left)
+        if clamped > 50:
+            f_top = min(1.0, (clamped - 50) / 25.0)
+            x_start = int(round((size - 1) * (1.0 - f_top)))
+            draw.rectangle((x_start, 0, size - 1, bw - 1), fill=bc)
+
+        # 4) Left: 75-100% (top -> bottom)
+        if clamped > 75:
+            f_left = min(1.0, (clamped - 75) / 25.0)
+            y_end = int(round((size - 1) * f_left))
+            draw.rectangle((0, 0, bw - 1, y_end), fill=bc)
+
+    # Center bold white 5H value (maximized inside square border)
+    text = "--" if pct_5h is None else str(pct_5h)
+    max_text_w = size - bw * 2 - 14
+    max_text_h = size - bw * 2 - 16
+    font_size = 128 if len(text) >= 3 else 188
+    font = load_font(font_size)
+    bbox = draw.textbbox((0, 0), text, font=font)
+    while font_size > 56 and ((bbox[2] - bbox[0]) > max_text_w or (bbox[3] - bbox[1]) > max_text_h):
+        font_size -= 4
+        font = load_font(font_size)
+        bbox = draw.textbbox((0, 0), text, font=font)
+    tw = bbox[2] - bbox[0]
+    th = bbox[3] - bbox[1]
+    x = (size - tw) // 2 - bbox[0]
+    y = (size - th) // 2 - bbox[1]
+    draw.text((x, y), text, font=font, fill=COLOR_VALUE_WHITE)
+
+    return img.resize((ICON_SIZE, ICON_SIZE), Image.Resampling.LANCZOS)
 
 
 @dataclass
@@ -467,8 +529,8 @@ def build_combined_tooltip(snap: UsageSnapshot) -> str:
     p5 = "--" if snap.agy_5h.pct is None else f"{snap.agy_5h.pct}%"
     pw = "--" if snap.agy_wk.pct is None else f"{snap.agy_wk.pct}%"
     lines = [
-        f"5H: {p5} (รีเซ็ต {r5})",
-        f"WK: {pw} (รีเซ็ต {rw})",
+        f"5H (ตัวเลข): {p5} (รีเซ็ต {r5})",
+        f"WK (กรอบ): {pw} (รีเซ็ต {rw})",
     ]
     summary = _brief_other_summary(snap)
     if summary:
@@ -502,18 +564,19 @@ class AgyTrayApp:
         self._popup_open = False
         self._popup_root = None
 
-        menu = pystray.Menu(
+        self.icon = pystray.Icon(
+            "ai_quota_tray",
+            render_meter_icon(None, None),
+            "agy: กำลังโหลด...",
+            self._make_menu(),
+        )
+
+    def _make_menu(self) -> pystray.Menu:
+        return pystray.Menu(
             pystray.MenuItem("ดูรายละเอียดทั้งหมด", self._on_show_details, default=True),
             pystray.MenuItem("รีเฟรชทันที", self._on_refresh),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("ออกจากโปรแกรม", self._on_quit),
-        )
-
-        self.icon = pystray.Icon(
-            "ai_quota_tray",
-            render_combined_icon(None, None),
-            "agy: กำลังโหลด...",
-            menu,
         )
 
     def _on_refresh(self, icon=None, item=None) -> None:
@@ -534,14 +597,19 @@ class AgyTrayApp:
 
     def _run_popup(self) -> None:
         import tkinter as tk
+        import tkinter.font as tkfont
 
         root: Optional[tk.Tk] = None
         try:
+            register_bundled_fonts()
             root = tk.Tk()
             self._popup_root = root
             root.overrideredirect(True)
             root.attributes("-topmost", True)
             root.configure(bg=HEX_BORDER)
+
+            available_fonts = set(tkfont.families())
+            popup_font = POPUP_FONT_FAMILY if POPUP_FONT_FAMILY in available_fonts else POPUP_FONT_FALLBACK
 
             outer = tk.Frame(root, bg=HEX_BG, padx=18, pady=15)
             outer.pack(fill="both", expand=True, padx=1, pady=1)
@@ -553,7 +621,7 @@ class AgyTrayApp:
             tk.Label(
                 header,
                 text="โควต้า AI",
-                font=("Segoe UI", 15, "bold"),
+                font=(popup_font, 15, "bold"),
                 fg=HEX_TEXT,
                 bg=HEX_BG,
             ).pack(side="left")
@@ -561,7 +629,7 @@ class AgyTrayApp:
             close_btn = tk.Label(
                 header,
                 text="✕",
-                font=("Segoe UI", 13),
+                font=(popup_font, 13),
                 fg=HEX_MUTED,
                 bg=HEX_BG,
                 cursor="hand2",
@@ -573,7 +641,7 @@ class AgyTrayApp:
             refresh_btn = tk.Label(
                 header,
                 text="↻ รีเฟรช",
-                font=("Segoe UI", 10),
+                font=(popup_font, 10),
                 fg=HEX_TEXT,
                 bg=HEX_CARD,
                 cursor="hand2",
@@ -589,7 +657,7 @@ class AgyTrayApp:
             tk.Label(
                 outer,
                 textvariable=footer_var,
-                font=("Segoe UI", 9),
+                font=(popup_font, 9),
                 fg=HEX_MUTED,
                 bg=HEX_BG,
                 anchor="w",
@@ -606,7 +674,7 @@ class AgyTrayApp:
                     tk.Label(
                         body,
                         text="กำลังโหลดข้อมูล...",
-                        font=("Segoe UI", 11),
+                        font=(popup_font, 11),
                         fg=HEX_MUTED,
                         bg=HEX_BG,
                     ).pack(anchor="w", pady=10)
@@ -618,7 +686,7 @@ class AgyTrayApp:
                         tk.Label(
                             card,
                             text=prov.name,
-                            font=("Segoe UI", 12, "bold"),
+                            font=(popup_font, 12, "bold"),
                             fg=HEX_TEXT,
                             bg=HEX_CARD,
                             anchor="w",
@@ -628,7 +696,7 @@ class AgyTrayApp:
                             tk.Label(
                                 card,
                                 text=prov.note or "N/A",
-                                font=("Segoe UI", 10),
+                                font=(popup_font, 10),
                                 fg=HEX_MUTED,
                                 bg=HEX_CARD,
                                 anchor="w",
@@ -648,7 +716,7 @@ class AgyTrayApp:
                             tk.Label(
                                 top_row,
                                 text=left_txt,
-                                font=("Segoe UI", 11),
+                                font=(popup_font, 11),
                                 fg=HEX_TEXT,
                                 bg=HEX_CARD,
                                 anchor="w",
@@ -659,7 +727,7 @@ class AgyTrayApp:
                             tk.Label(
                                 top_row,
                                 text=val_txt,
-                                font=("Segoe UI", 11, "bold"),
+                                font=(popup_font, 11, "bold"),
                                 fg=val_color,
                                 bg=HEX_CARD,
                                 anchor="e",
@@ -682,7 +750,7 @@ class AgyTrayApp:
                                 tk.Label(
                                     row,
                                     text=f"รีเซ็ต: {format_reset_time(item.reset_time)}",
-                                    font=("Segoe UI", 10),
+                                    font=(popup_font, 10),
                                     fg=HEX_MUTED,
                                     bg=HEX_CARD,
                                     anchor="w",
@@ -761,7 +829,7 @@ class AgyTrayApp:
             self._snapshot = snap
 
         try:
-            self.icon.icon = render_combined_icon(snap.agy_5h.pct, snap.agy_wk.pct)
+            self.icon.icon = render_meter_icon(snap.agy_5h.pct, snap.agy_wk.pct)
             self.icon.title = build_combined_tooltip(snap)
         except Exception as exc:
             log_error(f"Error updating tray icon: {exc}")
@@ -777,7 +845,13 @@ class AgyTrayApp:
             self._refresh_lock.release()
 
     def _worker_loop(self) -> None:
-        time.sleep(0.3)
+        # Wait until tray icon is ready before mutating icon/title
+        for _ in range(20):
+            if self._stop_event.is_set():
+                return
+            if getattr(self.icon, "_running", False):
+                break
+            time.sleep(0.1)
         while not self._stop_event.is_set():
             self._refresh_once()
             self._refresh_event.wait(timeout=REFRESH_INTERVAL_SECONDS)
