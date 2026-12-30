@@ -28,6 +28,7 @@ import pystray
 from icon_render import build_combined_tooltip, render_meter_icon
 from popup_ui import run_popup
 from providers import UsageSnapshot, fetch_all_usage
+from setup_ui import run_setup_wizard
 from theme import REFRESH_INTERVAL_SECONDS, log_error
 
 MUTEX_NAME = r"Local\ai_quota_tray_single_instance"
@@ -83,6 +84,9 @@ class AgyTrayApp:
         self._popup_lock = threading.Lock()
         self._popup_open = False
         self._popup_root = None
+        self._setup_lock = threading.Lock()
+        self._setup_open = False
+        self._setup_root = None
 
         self.icon = pystray.Icon(
             "ai_quota_tray",
@@ -95,6 +99,7 @@ class AgyTrayApp:
         return pystray.Menu(
             pystray.MenuItem("ดูรายละเอียดทั้งหมด", self._on_show_details, default=True),
             pystray.MenuItem("รีเฟรชทันที", self._on_refresh),
+            pystray.MenuItem("ตั้งค่าบริการ AI...", self._on_open_setup),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("ออกจากโปรแกรม", self._on_quit),
         )
@@ -113,6 +118,36 @@ class AgyTrayApp:
         self._popup_root = None
         with self._popup_lock:
             self._popup_open = False
+
+    def _set_setup_root(self, root: object) -> None:
+        self._setup_root = root
+
+    def _on_setup_close(self) -> None:
+        self._setup_root = None
+        with self._setup_lock:
+            self._setup_open = False
+
+    def _on_open_setup(self, icon=None, item=None) -> None:
+        with self._setup_lock:
+            if self._setup_open and self._setup_root is not None:
+                try:
+                    self._setup_root.after(0, self._setup_root.lift)
+                    self._setup_root.after(0, self._setup_root.focus_force)
+                except Exception:
+                    pass
+                return
+            self._setup_open = True
+
+        threading.Thread(
+            target=run_setup_wizard,
+            args=(
+                self._refresh_event.set,
+                self._set_setup_root,
+                self._on_setup_close,
+            ),
+            name="agy-setup",
+            daemon=True,
+        ).start()
 
     def _on_show_details(self, icon=None, item=None) -> None:
         with self._popup_lock:
@@ -133,6 +168,7 @@ class AgyTrayApp:
                 self._refresh_lock.locked,
                 self._set_popup_root,
                 self._on_popup_close,
+                self._on_open_setup,
             ),
             name="agy-popup",
             daemon=True,
@@ -141,11 +177,12 @@ class AgyTrayApp:
     def _on_quit(self, icon=None, item=None) -> None:
         self._stop_event.set()
         self._refresh_event.set()
-        if self._popup_root is not None:
-            try:
-                self._popup_root.after(0, self._popup_root.destroy)
-            except Exception:
-                pass
+        for win in (self._popup_root, self._setup_root):
+            if win is not None:
+                try:
+                    win.after(0, win.destroy)
+                except Exception:
+                    pass
         try:
             self.icon.stop()
         except Exception as exc:

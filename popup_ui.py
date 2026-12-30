@@ -46,6 +46,7 @@ def run_popup(
     is_refreshing: Callable[[], bool],
     on_root_ready: Callable[[object], None],
     on_close: Callable[[], None],
+    on_open_setup: Optional[Callable[[], None]] = None,
 ) -> None:
     import tkinter as tk
     import tkinter.font as tkfont
@@ -100,6 +101,26 @@ def run_popup(
             pady=3,
         )
         refresh_btn.pack(side="right", padx=(0, 8))
+
+        if on_open_setup is not None:
+            setup_btn = tk.Label(
+                header,
+                text="⚙ ตั้งค่า",
+                font=(popup_font, 10),
+                fg=HEX_TEXT,
+                bg=HEX_CARD,
+                cursor="hand2",
+                padx=10,
+                pady=3,
+            )
+            setup_btn.pack(side="right", padx=(0, 6))
+
+            def _click_setup(event=None) -> None:
+                if root is not None:
+                    root.destroy()
+                on_open_setup()
+
+            setup_btn.bind("<Button-1>", _click_setup)
 
         body = tk.Frame(outer, bg=HEX_BG)
         body.pack(fill="both", expand=True)
