@@ -89,6 +89,29 @@ def format_reset_time(iso_str: Optional[str], compact: bool = False) -> str:
         return iso_str
 
 
+def format_reset_short(iso_str: Optional[str]) -> str:
+    """Compact relative reset duration for single-row popup table (e.g. '2h15m', '3d4h', '45m')."""
+    if not iso_str:
+        return ""
+    try:
+        utc_dt = dt.datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        local_dt = utc_dt.astimezone()
+        now = dt.datetime.now(local_dt.tzinfo)
+        total_sec = int((local_dt - now).total_seconds())
+        if total_sec <= 0:
+            return "รีเซ็ต"
+        days, rem = divmod(total_sec, 86400)
+        hours, rem = divmod(rem, 3600)
+        minutes = rem // 60
+        if days > 0:
+            return f"{days}d{hours}h" if hours > 0 else f"{days}d"
+        if hours > 0:
+            return f"{hours}h{minutes:02d}m" if minutes > 0 else f"{hours}h"
+        return f"{minutes}m"
+    except ValueError:
+        return iso_str
+
+
 def run_json_cmd(cmd: list[str]) -> dict:
     proc = subprocess.run(
         cmd,

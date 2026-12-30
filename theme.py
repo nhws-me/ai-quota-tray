@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import datetime as dt
+import json
 import os
 import sys
 from typing import Optional
@@ -28,6 +29,12 @@ COLOR_RING_TRACK = (55, 65, 81, 255)    # #374151
 # Popup UI palette
 POPUP_FONT_FAMILY = "IBM Plex Sans Thai"
 POPUP_FONT_FALLBACK = "Segoe UI"
+POPUP_FONT_CHOICES = (
+    "IBM Plex Sans Thai",
+    "Leelawadee UI",
+    "Tahoma",
+    "Segoe UI",
+)
 
 HEX_BG = "#1C1C1F"
 HEX_CARD = "#26262B"
@@ -55,9 +62,53 @@ BUNDLED_FONT_FILES = [
     os.path.join(FONTS_DIR, "IBMPlexSansThai-Bold.ttf"),
 ]
 LOG_PATH = os.path.join(BASE_DIR, "agy_tray.log")
+SETTINGS_PATH = os.path.join(BASE_DIR, "settings.json")
 MAX_LOG_BYTES = 256 * 1024  # 256 KB
 
 _fonts_registered = False
+
+
+def load_settings() -> dict:
+    try:
+        if os.path.isfile(SETTINGS_PATH):
+            with open(SETTINGS_PATH, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+    except Exception as exc:
+        log_error(f"Failed to load settings: {exc}")
+    return {}
+
+
+def save_settings(updates: dict) -> None:
+    try:
+        data = load_settings()
+        data.update(updates)
+        with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception as exc:
+        log_error(f"Failed to save settings: {exc}")
+
+
+def get_popup_font_family() -> str:
+    chosen = load_settings().get("font_family")
+    if isinstance(chosen, str) and chosen in POPUP_FONT_CHOICES:
+        return chosen
+    return POPUP_FONT_FAMILY
+
+
+def set_popup_font_family(font_name: str) -> None:
+    if font_name in POPUP_FONT_CHOICES:
+        save_settings({"font_family": font_name})
+
+
+def resolve_popup_font(available_fonts: set[str], preferred: Optional[str] = None) -> str:
+    target = preferred if preferred in POPUP_FONT_CHOICES else get_popup_font_family()
+    if target in available_fonts:
+        return target
+    if POPUP_FONT_FALLBACK in available_fonts:
+        return POPUP_FONT_FALLBACK
+    return target
 
 
 def _trim_log_if_needed(incoming_bytes: int = 0) -> None:

@@ -1,4 +1,4 @@
-"""Frameless dark tkinter popup window for ai-quota-tray."""
+"""Frameless dark compact tkinter popup window for ai-quota-tray."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import ctypes.wintypes
 import sys
 from typing import Callable, Optional
 
-from providers import UsageSnapshot, format_reset_time
+from providers import UsageSnapshot, format_reset_short
 from theme import (
     HEX_BAR_BG,
     HEX_BG,
@@ -19,12 +19,13 @@ from theme import (
     HEX_RED,
     HEX_TEXT,
     HEX_YELLOW,
-    POPUP_FONT_FALLBACK,
-    POPUP_FONT_FAMILY,
     hex_for_percent,
     log_error,
     register_bundled_fonts,
+    resolve_popup_font,
 )
+
+POPUP_WIDTH = 440
 
 
 def get_work_area() -> tuple[int, int, int, int]:
@@ -61,19 +62,19 @@ def run_popup(
         root.configure(bg=HEX_BORDER)
 
         available_fonts = set(tkfont.families())
-        popup_font = POPUP_FONT_FAMILY if POPUP_FONT_FAMILY in available_fonts else POPUP_FONT_FALLBACK
+        popup_font = resolve_popup_font(available_fonts)
 
-        outer = tk.Frame(root, bg=HEX_BG, padx=18, pady=15)
+        outer = tk.Frame(root, bg=HEX_BG, padx=10, pady=8)
         outer.pack(fill="both", expand=True, padx=1, pady=1)
 
-        # Header
+        # Compact header
         header = tk.Frame(outer, bg=HEX_BG)
-        header.pack(fill="x", pady=(0, 12))
+        header.pack(fill="x", pady=(0, 6))
 
         tk.Label(
             header,
             text="โควต้า AI",
-            font=(popup_font, 15, "bold"),
+            font=(popup_font, 11, "bold"),
             fg=HEX_TEXT,
             bg=HEX_BG,
         ).pack(side="left")
@@ -81,39 +82,39 @@ def run_popup(
         close_btn = tk.Label(
             header,
             text="✕",
-            font=(popup_font, 13),
+            font=(popup_font, 10),
             fg=HEX_MUTED,
             bg=HEX_BG,
             cursor="hand2",
-            padx=6,
+            padx=4,
         )
         close_btn.pack(side="right")
         close_btn.bind("<Button-1>", lambda e: root.destroy())
 
         refresh_btn = tk.Label(
             header,
-            text="↻ รีเฟรช",
-            font=(popup_font, 10),
+            text="↻",
+            font=(popup_font, 9),
             fg=HEX_TEXT,
             bg=HEX_CARD,
             cursor="hand2",
-            padx=10,
-            pady=3,
+            padx=7,
+            pady=1,
         )
-        refresh_btn.pack(side="right", padx=(0, 8))
+        refresh_btn.pack(side="right", padx=(0, 5))
 
         if on_open_setup is not None:
             setup_btn = tk.Label(
                 header,
                 text="⚙ ตั้งค่า",
-                font=(popup_font, 10),
+                font=(popup_font, 8),
                 fg=HEX_TEXT,
                 bg=HEX_CARD,
                 cursor="hand2",
-                padx=10,
-                pady=3,
+                padx=7,
+                pady=1,
             )
-            setup_btn.pack(side="right", padx=(0, 6))
+            setup_btn.pack(side="right", padx=(0, 5))
 
             def _click_setup(event=None) -> None:
                 if root is not None:
@@ -125,57 +126,40 @@ def run_popup(
         body = tk.Frame(outer, bg=HEX_BG)
         body.pack(fill="both", expand=True)
 
-        # Divider + legend (5H / WK & 4-tier color key)
-        tk.Frame(outer, bg=HEX_BORDER, height=1).pack(fill="x", pady=(4, 8))
+        # Single-line compact footer: color dots + updated time
+        footer = tk.Frame(outer, bg=HEX_BG)
+        footer.pack(fill="x", pady=(3, 0))
 
-        tk.Label(
-            outer,
-            text="ไอคอน Tray: ตัวเลข = 5H (5 ชม.) · กรอบ = WK (สัปดาห์)",
-            font=(popup_font, 9),
-            fg=HEX_MUTED,
-            bg=HEX_BG,
-            anchor="w",
-        ).pack(fill="x")
-
-        legend_row = tk.Frame(outer, bg=HEX_BG)
-        legend_row.pack(fill="x", pady=(2, 0))
-        tk.Label(
-            legend_row,
-            text="เกณฑ์สี:",
-            font=(popup_font, 9),
-            fg=HEX_MUTED,
-            bg=HEX_BG,
-        ).pack(side="left", padx=(0, 6))
         for dot_color, tier_label in (
-            (HEX_GREEN, "75–100"),
-            (HEX_YELLOW, "50–74"),
-            (HEX_ORANGE, "25–49"),
-            (HEX_RED, "0–24"),
+            (HEX_GREEN, "75+"),
+            (HEX_YELLOW, "50+"),
+            (HEX_ORANGE, "25+"),
+            (HEX_RED, "0+"),
         ):
             tk.Label(
-                legend_row,
+                footer,
                 text="●",
-                font=(popup_font, 9),
+                font=(popup_font, 7),
                 fg=dot_color,
                 bg=HEX_BG,
             ).pack(side="left")
             tk.Label(
-                legend_row,
+                footer,
                 text=tier_label,
-                font=(popup_font, 9),
+                font=(popup_font, 7),
                 fg=HEX_MUTED,
                 bg=HEX_BG,
-            ).pack(side="left", padx=(2, 8))
+            ).pack(side="left", padx=(1, 5))
 
         footer_var = tk.StringVar(value="")
         tk.Label(
-            outer,
+            footer,
             textvariable=footer_var,
-            font=(popup_font, 9),
+            font=(popup_font, 7),
             fg=HEX_MUTED,
             bg=HEX_BG,
-            anchor="w",
-        ).pack(fill="x", pady=(6, 0))
+            anchor="e",
+        ).pack(side="right")
 
         def render_body() -> None:
             for child in body.winfo_children():
@@ -185,95 +169,104 @@ def run_popup(
             if not snap.providers:
                 tk.Label(
                     body,
-                    text="กำลังโหลดข้อมูล...",
-                    font=(popup_font, 11),
+                    text="กำลังโหลด...",
+                    font=(popup_font, 9),
                     fg=HEX_MUTED,
                     bg=HEX_BG,
-                ).pack(anchor="w", pady=10)
+                ).pack(anchor="w", pady=4)
             else:
                 for prov in snap.providers:
-                    card = tk.Frame(body, bg=HEX_CARD, padx=14, pady=10)
-                    card.pack(fill="x", pady=(0, 8))
+                    card = tk.Frame(body, bg=HEX_CARD, padx=9, pady=6)
+                    card.pack(fill="x", pady=(0, 5))
 
                     tk.Label(
                         card,
                         text=prov.name,
-                        font=(popup_font, 12, "bold"),
+                        font=(popup_font, 9, "bold"),
                         fg=HEX_TEXT,
                         bg=HEX_CARD,
                         anchor="w",
-                    ).pack(fill="x", pady=(0, 5 if prov.items else 0))
+                    ).pack(fill="x", pady=(0, 2 if prov.items else 0))
 
                     if not prov.available or not prov.items:
                         tk.Label(
                             card,
                             text=prov.note or "N/A",
-                            font=(popup_font, 10),
+                            font=(popup_font, 8),
                             fg=HEX_MUTED,
                             bg=HEX_CARD,
                             anchor="w",
                         ).pack(fill="x")
                         continue
 
-                    for item in prov.items:
-                        row = tk.Frame(card, bg=HEX_CARD)
-                        row.pack(fill="x", pady=(4, 0))
+                    table = tk.Frame(card, bg=HEX_CARD)
+                    table.pack(fill="x")
+                    table.columnconfigure(0, minsize=150)
+                    table.columnconfigure(1, weight=1)
+                    table.columnconfigure(2, minsize=44)
+                    table.columnconfigure(3, minsize=56)
 
-                        top_row = tk.Frame(row, bg=HEX_CARD)
-                        top_row.pack(fill="x")
-
+                    for r_idx, item in enumerate(prov.items):
                         left_txt = item.label
                         if item.detail:
-                            left_txt += f"  ({item.detail})"
+                            left_txt += f" ({item.detail})"
+                        if len(left_txt) > 26:
+                            left_txt = left_txt[:25] + "…"
+
                         tk.Label(
-                            top_row,
+                            table,
                             text=left_txt,
-                            font=(popup_font, 11),
+                            font=(popup_font, 8),
                             fg=HEX_TEXT,
                             bg=HEX_CARD,
                             anchor="w",
-                        ).pack(side="left")
+                        ).grid(row=r_idx, column=0, sticky="w", padx=(0, 6), pady=1)
 
                         val_txt = item.status_text if item.pct is None else f"{item.pct}%"
                         val_color = hex_for_percent(item.pct)
-                        tk.Label(
-                            top_row,
-                            text=val_txt,
-                            font=(popup_font, 11, "bold"),
-                            fg=val_color,
-                            bg=HEX_CARD,
-                            anchor="e",
-                        ).pack(side="right")
 
                         if item.pct is not None:
-                            bar = tk.Canvas(row, height=6, bg=HEX_BAR_BG, highlightthickness=0, bd=0)
-                            bar.pack(fill="x", pady=(3, 2))
+                            bar = tk.Canvas(table, height=6, bg=HEX_BAR_BG, highlightthickness=0, bd=0)
+                            bar.grid(row=r_idx, column=1, sticky="ew", padx=(0, 6), pady=1)
                             pct_val = item.pct
                             bar.bind(
                                 "<Configure>",
                                 lambda e, c=bar, p=pct_val, col=val_color: (
                                     c.delete("all"),
-                                    c.create_rectangle(0, 0, max(3, int(e.width * p / 100)), e.height, fill=col, width=0),
+                                    c.create_rectangle(
+                                        0, 0, max(2, int(e.width * p / 100)), e.height, fill=col, width=0
+                                    ),
                                 ),
                             )
+                        else:
+                            tk.Frame(table, bg=HEX_CARD, height=6).grid(row=r_idx, column=1, sticky="ew")
 
-                        if item.reset_time:
-                            tk.Label(
-                                row,
-                                text=f"รีเซ็ต: {format_reset_time(item.reset_time)}",
-                                font=(popup_font, 10),
-                                fg=HEX_MUTED,
-                                bg=HEX_CARD,
-                                anchor="w",
-                            ).pack(fill="x")
+                        tk.Label(
+                            table,
+                            text=val_txt,
+                            font=(popup_font, 8, "bold"),
+                            fg=val_color,
+                            bg=HEX_CARD,
+                            anchor="e",
+                        ).grid(row=r_idx, column=2, sticky="e", padx=(0, 6), pady=1)
+
+                        reset_txt = format_reset_short(item.reset_time) if item.reset_time else ""
+                        tk.Label(
+                            table,
+                            text=reset_txt,
+                            font=(popup_font, 8),
+                            fg=HEX_MUTED,
+                            bg=HEX_CARD,
+                            anchor="e",
+                        ).grid(row=r_idx, column=3, sticky="e", pady=1)
 
             if snap.updated_at:
-                footer_var.set(f"อัปเดตล่าสุด {snap.updated_at.strftime('%H:%M:%S')} · คลิกข้างนอกหรือ Esc เพื่อปิด")
+                footer_var.set(f"อัปเดต {snap.updated_at.strftime('%H:%M')}")
             else:
-                footer_var.set("คลิกข้างนอกหรือ Esc เพื่อปิด")
+                footer_var.set("")
 
             root.update_idletasks()
-            width = 400
+            width = POPUP_WIDTH
             height = root.winfo_reqheight()
             _, _, right, bottom = get_work_area()
             x = right - width - 12

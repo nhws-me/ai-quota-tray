@@ -23,10 +23,12 @@ from theme import (
     HEX_RED,
     HEX_TEXT,
     HEX_YELLOW,
-    POPUP_FONT_FALLBACK,
-    POPUP_FONT_FAMILY,
+    POPUP_FONT_CHOICES,
+    get_popup_font_family,
     log_error,
     register_bundled_fonts,
+    resolve_popup_font,
+    set_popup_font_family,
 )
 
 HEX_ACCENT = "#2563EB"
@@ -345,7 +347,8 @@ def run_setup_wizard(
                 pass
 
         available_fonts = set(tkfont.families())
-        font_family = POPUP_FONT_FAMILY if POPUP_FONT_FAMILY in available_fonts else POPUP_FONT_FALLBACK
+        current_font_choice = {"value": get_popup_font_family()}
+        font_family = resolve_popup_font(available_fonts, current_font_choice["value"])
 
         outer = tk.Frame(root, bg=HEX_BG, padx=22, pady=18)
         outer.pack(fill="both", expand=True)
@@ -368,7 +371,73 @@ def run_setup_wizard(
             anchor="w",
             wraplength=500,
             justify="left",
-        ).pack(fill="x", pady=(4, 14))
+        ).pack(fill="x", pady=(4, 10))
+
+        # Font selector bar (applies to both setup wizard and detail popup)
+        font_bar = tk.Frame(outer, bg=HEX_BG)
+        font_bar.pack(fill="x", pady=(0, 12))
+        tk.Label(
+            font_bar,
+            text="ฟอนต์ UI:",
+            font=(font_family, 9, "bold"),
+            fg=HEX_MUTED,
+            bg=HEX_BG,
+        ).pack(side="left", padx=(0, 8))
+
+        font_btns: dict[str, tk.Button] = {}
+
+        def _apply_font_recursive(widget: tk.Widget, new_family: str) -> None:
+            try:
+                f_spec = widget.cget("font")
+                if f_spec:
+                    f_obj = tkfont.Font(font=f_spec)
+                    actual = f_obj.actual()
+                    size = actual.get("size", 10)
+                    # Tk Font.actual() returns pixel size when negative; keep point sign consistent
+                    weight = actual.get("weight", "normal")
+                    style = ("bold",) if weight == "bold" else ()
+                    widget.configure(font=(new_family, size, *style))
+            except Exception:
+                pass
+            for child in widget.winfo_children():
+                _apply_font_recursive(child, new_family)
+
+        def _select_font(choice: str) -> None:
+            set_popup_font_family(choice)
+            current_font_choice["value"] = choice
+            resolved = resolve_popup_font(available_fonts, choice)
+            for name, btn in font_btns.items():
+                is_active = name == choice
+                btn.configure(
+                    bg=HEX_ACCENT if is_active else HEX_BTN_SECONDARY,
+                    fg="#FFFFFF" if is_active else HEX_TEXT,
+                )
+            _apply_font_recursive(outer, resolved)
+            root.update_idletasks()
+            w = max(560, root.winfo_reqwidth())
+            h = root.winfo_reqheight()
+            root.geometry(f"{w}x{h}")
+
+        for choice in POPUP_FONT_CHOICES:
+            is_active = choice == current_font_choice["value"]
+            short_label = choice.replace(" Sans Thai", "")
+            b = tk.Button(
+                font_bar,
+                text=short_label,
+                command=lambda c=choice: _select_font(c),
+                font=(resolve_popup_font(available_fonts, choice), 9),
+                fg="#FFFFFF" if is_active else HEX_TEXT,
+                bg=HEX_ACCENT if is_active else HEX_BTN_SECONDARY,
+                activebackground=HEX_ACCENT_HOVER,
+                activeforeground="#FFFFFF",
+                relief="flat",
+                bd=0,
+                padx=10,
+                pady=3,
+                cursor="hand2",
+            )
+            b.pack(side="left", padx=(0, 6))
+            font_btns[choice] = b
 
         # Checkboxes for batch install
         use_agy = tk.BooleanVar(value=True)
