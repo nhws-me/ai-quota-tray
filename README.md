@@ -15,8 +15,20 @@
 - `agy` CLI (`%LOCALAPPDATA%\agy\bin\agy.exe`) — ติดตั้งได้ด้วย `irm https://antigravity.google/cli/install.ps1 | iex`
 - (ตัวเลือก) GitHub CLI (`gh`) ที่ล็อกอินแล้ว สำหรับดึงโควต้า GitHub Copilot
 
-## การติดตั้งและใช้งาน
+## ติดตั้งด่วนบนเครื่องอื่น (วางคำสั่งนี้ใน `agy` ได้เลย)
+```text
+ช่วยติดตั้งและเปิดใช้งานโปรเจ็กต์ ai-quota-tray (https://github.com/nhws-me/ai-quota-tray) บนเครื่องนี้ให้พร้อมใช้งานหน่อย:
+1. เช็กว่ามี Python 3.10+, `git`, `gh` (ล็อกอินหรือยัง) และ `agy` CLI (`%LOCALAPPDATA%\agy\bin\agy.exe`) หรือไม่ ถ้าไม่มี `agy` ให้ติดตั้งด้วย `irm https://antigravity.google/cli/install.ps1 | iex` (ถ้า `gh` ยังไม่ล็อกอิน ให้แจ้งผมให้ล็อกอินก่อน)
+2. Clone repo `nhws-me/ai-quota-tray` ลงโฟลเดอร์ `C:\Users\%USERNAME%\ai-quota-tray` (ถ้ามีอยู่แล้วให้ `git pull` แทน)
+3. รัน `pip install -r requirements.txt`
+4. รันโปรแกรมแบบซ่อนหน้าต่างด้วย `pythonw agy_tray.py` แล้วตรวจว่า process ทำงานและไม่มี error ใน `agy_tray.log`
+5. สร้าง Shortcut ชื่อ `AI Quota Tray` ไปวางใน `shell:startup` เพื่อให้เปิดอัตโนมัติพร้อม Windows
+```
+
+## การติดตั้งและใช้งาน (ทำเอง)
 ```powershell
+gh repo clone nhws-me/ai-quota-tray
+cd ai-quota-tray
 pip install -r requirements.txt
 pythonw agy_tray.py
 ```
