@@ -2,6 +2,9 @@
 name = "ai-quota-tray"
 version = "0.1.0"
 edition = "2021"
+description = "Minimal Windows 11 System Tray app showing AI quota (Antigravity, Copilot, OpenAI, Claude)"
+repository = "https://github.com/nhws-me/ai-quota-tray"
+license = "MIT"
 
 [dependencies]
 ab_glyph = "0.2"

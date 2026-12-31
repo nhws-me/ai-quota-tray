@@ -37,3 +37,16 @@ Start-Process .\target\release\ai-quota-tray.exe
 2. คลิกขวา → **New** → **Shortcut**
 3. เลือกไฟล์ `ai-quota-tray.exe` (เช่น `C:\Path\To\ai-quota-tray\target\release\ai-quota-tray.exe`)
 4. กด Next → ตั้งชื่อ `AI Quota Tray` → Finish *(ไอคอน `assets\app.ico` ถูกฝังไว้ใน `.exe` แล้ว)*
+
+## การปล่อยเวอร์ชัน (GitHub Releases)
+กรณีต้องการแจกจ่ายให้ผู้อื่นดาวน์โหลดไฟล์ `ai-quota-tray.exe` ไปใช้งานได้ทันทีโดยไม่ต้องติดตั้ง Rust:
+1. Build ไฟล์เวอร์ชัน Release ล่าสุด (หากมีการแก้ไขโค้ดหรือเพิ่มเลข `version` ใน `Cargo.toml`):
+   ```powershell
+   cargo test
+   cargo build --release
+   ```
+   ไฟล์ที่ได้จะอยู่ที่ `target\release\ai-quota-tray.exe`
+2. เปิดหน้า GitHub Repository (`https://github.com/nhws-me/ai-quota-tray`) → เมนู **Releases** → **Draft a new release**
+3. ตั้ง **Tag version** ให้ตรงกับ `version` ใน `Cargo.toml` (เช่น `v0.1.0`) และใส่ชื่อ/รายละเอียดการเปลี่ยนแปลงสั้นๆ
+4. ลากไฟล์ `target\release\ai-quota-tray.exe` ไปวางในช่อง **Attach binaries**
+5. กด **Publish release** — ผู้ใช้คนอื่นสามารถกดโหลด `ai-quota-tray.exe` ไปดับเบิลคลิกใช้งานได้ทันที *(หรือสร้างผ่าน CLI ด้วย `gh release create v0.1.0 target\release\ai-quota-tray.exe --title "v0.1.0" --notes "Initial release"`)*
