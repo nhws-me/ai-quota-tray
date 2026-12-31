@@ -5,6 +5,7 @@ mod popup_ui;
 mod providers;
 mod setup_ui;
 mod theme;
+mod win_tray;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -12,19 +13,20 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui;
-use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
-use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use icon_render::{build_combined_tooltip, render_meter_icon};
 use popup_ui::{get_work_area, install_thai_fonts, PopupAction, PopupState, POPUP_WIDTH};
 use providers::{fetch_all_usage, QuotaItem, UsageSnapshot};
 use setup_ui::{SetupAction, SetupState, SETUP_HEIGHT, SETUP_WIDTH};
 use theme::{log_error, ICON_SIZE, REFRESH_INTERVAL_SECONDS};
+use win_tray::{TrayEvent, WinTray};
 
 const MUTEX_NAME: &str = r"Local\ai_quota_tray_single_instance";
 const POPUP_DEFAULT_HEIGHT: f32 = 310.0;
 const POPUP_MARGIN: f32 = 12.0;
 const POLL_INTERVAL_MS: u64 = 100;
+const HIDDEN_POS: egui::Pos2 = egui::pos2(-32000.0, -32000.0);
+const HIDDEN_SIZE: egui::Vec2 = egui::vec2(1.0, 1.0);
 
 struct SingleInstanceGuard {
     #[cfg(windows)]
@@ -79,15 +81,16 @@ fn empty_snapshot() -> UsageSnapshot {
     }
 }
 
-fn build_tray_icon(pct_5h: Option<i32>, pct_wk: Option<i32>) -> Result<Icon, String> {
-    let rgba = render_meter_icon(pct_5h, pct_wk);
-    Icon::from_rgba(rgba, ICON_SIZE, ICON_SIZE).map_err(|e| format!("Icon::from_rgba failed: {e}"))
+fn create_tray(ctx: egui::Context) -> Result<WinTray, String> {
+    let rgba = render_meter_icon(None, None);
+    WinTray::new(rgba, ICON_SIZE, ICON_SIZE, "agy: กำลังโหลด...", ctx)
 }
 
-fn popup_bottom_right_pos(width: f32, height: f32) -> egui::Pos2 {
+fn popup_bottom_right_pos(ctx: &egui::Context, width: f32, height: f32) -> egui::Pos2 {
+    let ppp = ctx.pixels_per_point().max(1.0);
     let (_left, _top, right, bottom) = get_work_area();
-    let x = (right as f32 - width - POPUP_MARGIN).max(0.0);
-    let y = (bottom as f32 - height - POPUP_MARGIN).max(0.0);
+    let x = (right as f32 / ppp - width - POPUP_MARGIN).max(0.0);
+    let y = (bottom as f32 / ppp - height - POPUP_MARGIN).max(0.0);
     egui::pos2(x, y)
 }
 
@@ -96,46 +99,6 @@ struct SharedState {
     is_refreshing: AtomicBool,
     snapshot_dirty: AtomicBool,
     stop: AtomicBool,
-}
-
-struct TrayMenuIds {
-    show_details: MenuId,
-    refresh: MenuId,
-    open_setup: MenuId,
-    quit: MenuId,
-}
-
-fn create_tray() -> Result<(TrayIcon, TrayMenuIds), String> {
-    let item_show = MenuItem::new("ดูรายละเอียดทั้งหมด", true, None);
-    let item_refresh = MenuItem::new("รีเฟรชทันที", true, None);
-    let item_setup = MenuItem::new("ตั้งค่าบริการ AI...", true, None);
-    let item_quit = MenuItem::new("ออกจากโปรแกรม", true, None);
-
-    let ids = TrayMenuIds {
-        show_details: item_show.id().clone(),
-        refresh: item_refresh.id().clone(),
-        open_setup: item_setup.id().clone(),
-        quit: item_quit.id().clone(),
-    };
-
-    let menu = Menu::new();
-    menu.append(&item_show)
-        .and_then(|_| menu.append(&item_refresh))
-        .and_then(|_| menu.append(&item_setup))
-        .and_then(|_| menu.append(&PredefinedMenuItem::separator()))
-        .and_then(|_| menu.append(&item_quit))
-        .map_err(|e| format!("Menu build failed: {e}"))?;
-
-    let icon = build_tray_icon(None, None)?;
-    let tray = TrayIconBuilder::new()
-        .with_menu(Box::new(menu))
-        .with_menu_on_left_click(false)
-        .with_tooltip("agy: กำลังโหลด...")
-        .with_icon(icon)
-        .build()
-        .map_err(|e| format!("TrayIconBuilder failed: {e}"))?;
-
-    Ok((tray, ids))
 }
 
 fn spawn_refresh_worker(shared: Arc<SharedState>, rx: mpsc::Receiver<()>) {
@@ -171,14 +134,14 @@ fn spawn_refresh_worker(shared: Arc<SharedState>, rx: mpsc::Receiver<()>) {
 }
 
 struct QuotaTrayApp {
-    tray: TrayIcon,
-    menu_ids: TrayMenuIds,
+    tray: WinTray,
     shared: Arc<SharedState>,
     refresh_tx: Sender<()>,
 
     popup_state: PopupState,
     popup_visible: bool,
     popup_opened_at: Option<Instant>,
+    popup_hidden_at: Option<Instant>,
     popup_had_focus: bool,
     popup_height: f32,
 
@@ -191,8 +154,7 @@ struct QuotaTrayApp {
 impl QuotaTrayApp {
     fn new(
         cc: &eframe::CreationContext<'_>,
-        tray: TrayIcon,
-        menu_ids: TrayMenuIds,
+        tray: WinTray,
         shared: Arc<SharedState>,
         refresh_tx: Sender<()>,
     ) -> Self {
@@ -205,12 +167,12 @@ impl QuotaTrayApp {
 
         Self {
             tray,
-            menu_ids,
             shared,
             refresh_tx,
             popup_state: PopupState::new(),
             popup_visible: false,
             popup_opened_at: None,
+            popup_hidden_at: None,
             popup_had_focus: false,
             popup_height: POPUP_DEFAULT_HEIGHT,
             setup_state: None,
@@ -226,9 +188,10 @@ impl QuotaTrayApp {
     fn show_popup(&mut self, ctx: &egui::Context) {
         self.popup_visible = true;
         self.popup_opened_at = Some(Instant::now());
+        self.popup_hidden_at = None;
         self.popup_had_focus = false;
 
-        let pos = popup_bottom_right_pos(POPUP_WIDTH, self.popup_height);
+        let pos = popup_bottom_right_pos(ctx, POPUP_WIDTH, self.popup_height);
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
             POPUP_WIDTH,
             self.popup_height,
@@ -245,8 +208,12 @@ impl QuotaTrayApp {
         }
         self.popup_visible = false;
         self.popup_opened_at = None;
+        self.popup_hidden_at = Some(Instant::now());
         self.popup_had_focus = false;
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        // Park 1x1 off-screen instead of Visible(false) so Windows keeps delivering WM_PAINT
+        // and the eframe event loop continues polling tray & menu events.
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(HIDDEN_POS));
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(HIDDEN_SIZE));
     }
 
     fn open_setup(&mut self, ctx: &egui::Context) {
@@ -268,30 +235,25 @@ impl QuotaTrayApp {
     }
 
     fn poll_tray_events(&mut self, ctx: &egui::Context) {
-        while let Ok(event) = TrayIconEvent::receiver().try_recv() {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = event
-            {
-                if self.popup_visible {
-                    self.hide_popup(ctx);
-                } else {
-                    self.show_popup(ctx);
+        while let Some(event) = self.tray.try_recv() {
+            match event {
+                TrayEvent::LeftClick => {
+                    if self.popup_visible {
+                        self.hide_popup(ctx);
+                    } else {
+                        let just_hidden = self
+                            .popup_hidden_at
+                            .map(|t| t.elapsed() < Duration::from_millis(250))
+                            .unwrap_or(false);
+                        if !just_hidden {
+                            self.show_popup(ctx);
+                        }
+                    }
                 }
-            }
-        }
-
-        while let Ok(event) = MenuEvent::receiver().try_recv() {
-            if event.id == self.menu_ids.show_details {
-                self.show_popup(ctx);
-            } else if event.id == self.menu_ids.refresh {
-                self.request_refresh();
-            } else if event.id == self.menu_ids.open_setup {
-                self.open_setup(ctx);
-            } else if event.id == self.menu_ids.quit {
-                self.begin_quit(ctx);
+                TrayEvent::MenuShowDetails => self.show_popup(ctx),
+                TrayEvent::MenuRefresh => self.request_refresh(),
+                TrayEvent::MenuOpenSetup => self.open_setup(ctx),
+                TrayEvent::MenuQuit => self.begin_quit(ctx),
             }
         }
     }
@@ -304,16 +266,12 @@ impl QuotaTrayApp {
             Ok(guard) => guard.clone(),
             Err(_) => return,
         };
-        match build_tray_icon(snap.agy_5h.pct, snap.agy_wk.pct) {
-            Ok(icon) => {
-                if let Err(err) = self.tray.set_icon(Some(icon)) {
-                    log_error(&format!("Failed to update tray icon: {err}"));
-                }
-            }
-            Err(err) => log_error(&err),
+        let rgba = render_meter_icon(snap.agy_5h.pct, snap.agy_wk.pct);
+        if let Err(err) = self.tray.set_icon(&rgba, ICON_SIZE, ICON_SIZE) {
+            log_error(&format!("Failed to update tray icon: {err}"));
         }
         let tooltip = build_combined_tooltip(&snap);
-        if let Err(err) = self.tray.set_tooltip(Some(&tooltip)) {
+        if let Err(err) = self.tray.set_tooltip(&tooltip) {
             log_error(&format!("Failed to update tray tooltip: {err}"));
         }
     }
@@ -404,7 +362,7 @@ impl eframe::App for QuotaTrayApp {
             let desired_h = ctx.used_size().y.clamp(160.0, 560.0);
             if (desired_h - self.popup_height).abs() > 4.0 {
                 self.popup_height = desired_h;
-                let pos = popup_bottom_right_pos(POPUP_WIDTH, self.popup_height);
+                let pos = popup_bottom_right_pos(ctx, POPUP_WIDTH, self.popup_height);
                 ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
                     POPUP_WIDTH,
                     self.popup_height,
@@ -436,14 +394,6 @@ fn main() {
         return;
     };
 
-    let (tray, menu_ids) = match create_tray() {
-        Ok(res) => res,
-        Err(err) => {
-            log_error(&format!("Failed to initialize tray icon: {err}"));
-            return;
-        }
-    };
-
     let shared = Arc::new(SharedState {
         snapshot: Mutex::new(empty_snapshot()),
         is_refreshing: AtomicBool::new(false),
@@ -454,16 +404,14 @@ fn main() {
     let (refresh_tx, refresh_rx) = mpsc::channel::<()>();
     spawn_refresh_worker(Arc::clone(&shared), refresh_rx);
 
-    let initial_pos = popup_bottom_right_pos(POPUP_WIDTH, POPUP_DEFAULT_HEIGHT);
     let viewport = egui::ViewportBuilder::default()
         .with_title("ai-quota-tray")
-        .with_inner_size([POPUP_WIDTH, POPUP_DEFAULT_HEIGHT])
-        .with_position(initial_pos)
+        .with_inner_size([HIDDEN_SIZE.x, HIDDEN_SIZE.y])
+        .with_position([HIDDEN_POS.x, HIDDEN_POS.y])
         .with_decorations(false)
         .with_resizable(false)
         .with_always_on_top()
-        .with_taskbar(false)
-        .with_visible(false);
+        .with_taskbar(false);
 
     let options = eframe::NativeOptions {
         viewport,
@@ -474,9 +422,11 @@ fn main() {
         "ai-quota-tray",
         options,
         Box::new(move |cc| {
-            Ok(Box::new(QuotaTrayApp::new(
-                cc, tray, menu_ids, shared, refresh_tx,
-            )))
+            let tray = create_tray(cc.egui_ctx.clone()).map_err(|e| {
+                log_error(&format!("Failed to initialize tray icon: {e}"));
+                e
+            })?;
+            Ok(Box::new(QuotaTrayApp::new(cc, tray, shared, refresh_tx)))
         }),
     ) {
         log_error(&format!("eframe exited with error: {err}"));
