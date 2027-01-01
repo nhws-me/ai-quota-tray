@@ -2,8 +2,10 @@
 //! English-only copy, interactive filters, 6 KPI cards, and custom charts.
 
 pub mod charts;
+pub mod export;
 pub mod kpi;
 pub mod ring;
+pub mod tables;
 pub mod widgets;
 
 use egui::{CentralPanel, Frame, Margin, ScrollArea, Vec2};
@@ -12,8 +14,10 @@ use crate::analytics::{AnalyticsFilter, AnalyticsReport};
 use crate::theme::HEX_BG;
 
 use charts::render_usage_timeline_card;
+use export::{export_report_csv_to_downloads, format_export_success, render_disclaimer_footer};
 use kpi::render_kpi_section;
 use ring::render_token_composition_card;
+use tables::{render_breakdown_section, render_conversations_explorer, ConversationSort};
 use widgets::{apply_dashboard_visuals, hex_color, render_filter_bar, render_header_bar};
 
 pub const DASHBOARD_WIDTH: f32 = 1040.0;
@@ -41,6 +45,8 @@ pub struct DashboardState {
     pub filter: AnalyticsFilter,
     pub granularity: TimelineGranularity,
     pub privacy_mode: bool,
+    pub search_query: String,
+    pub sort_by: ConversationSort,
     pub is_loading: bool,
     pub last_updated: Option<String>,
     pub export_status: Option<String>,
@@ -52,6 +58,8 @@ impl Default for DashboardState {
             filter: AnalyticsFilter::default(),
             granularity: TimelineGranularity::Daily,
             privacy_mode: false,
+            search_query: String::new(),
+            sort_by: ConversationSort::Tokens,
             is_loading: false,
             last_updated: None,
             export_status: None,
@@ -94,6 +102,13 @@ impl DashboardState {
             self.export_status.as_deref(),
         );
 
+        if action == DashboardAction::ExportCsv {
+            match export_report_csv_to_downloads(report, self.privacy_mode) {
+                Ok(path) => self.export_status = Some(format_export_success(&path)),
+                Err(err) => self.export_status = Some(format!("Export failed: {err}")),
+            }
+        }
+
         ui.add_space(12.0);
         let filter_changed =
             render_filter_bar(ui, &mut self.filter, report, self.privacy_mode);
@@ -131,7 +146,27 @@ impl DashboardState {
                     render_token_composition_card(ui, &report.totals);
                 }
 
-                ui.add_space(12.0);
+                ui.add_space(14.0);
+
+                if render_breakdown_section(ui, report, &mut self.filter, self.privacy_mode)
+                    && action == DashboardAction::None
+                {
+                    action = DashboardAction::FilterChanged;
+                }
+
+                ui.add_space(14.0);
+
+                render_conversations_explorer(
+                    ui,
+                    report,
+                    &mut self.search_query,
+                    &mut self.sort_by,
+                    self.privacy_mode,
+                );
+
+                ui.add_space(10.0);
+                render_disclaimer_footer(ui);
+                ui.add_space(8.0);
             });
 
         action
@@ -183,5 +218,117 @@ mod tests {
         assert_eq!(mask_if_private("my-secret-repo", false, "Project", 0), "my-secret-repo");
         assert_eq!(mask_if_private("my-secret-repo", true, "Project", 0), "Project #1");
         assert_eq!(mask_if_private("billing-app", true, "Project", 3), "Project #4");
+    }
+
+    fn sample_report() -> AnalyticsReport {
+        use crate::analytics::{ConversationSummaryRow, TokenTotals};
+        AnalyticsReport {
+            available_projects: vec!["alpha-app".to_string(), "secret-client".to_string()],
+            conversations: vec![
+                ConversationSummaryRow {
+                    conversation_id: "c1".to_string(),
+                    title: "Fix \"billing\", retry logic".to_string(),
+                    project: "secret-client".to_string(),
+                    primary_model: "Gemini 2.5 Pro".to_string(),
+                    last_activity_secs: 1_767_200_000,
+                    totals: TokenTotals {
+                        input_tokens: 1_000,
+                        output_tokens: 500,
+                        cache_read_tokens: 3_000,
+                        cache_write_tokens: 0,
+                        thought_tokens: 200,
+                        request_count: 4,
+                        estimated_cost_usd: 0.1234,
+                        cache_savings_usd: 0.0500,
+                    },
+                },
+                ConversationSummaryRow {
+                    conversation_id: "c2".to_string(),
+                    title: "Refactor navbar".to_string(),
+                    project: "alpha-app".to_string(),
+                    primary_model: "Claude 3.7 Sonnet".to_string(),
+                    last_activity_secs: 1_767_300_000,
+                    totals: TokenTotals {
+                        input_tokens: 2_000,
+                        output_tokens: 1_000,
+                        cache_read_tokens: 6_000,
+                        cache_write_tokens: 0,
+                        thought_tokens: 100,
+                        request_count: 2,
+                        estimated_cost_usd: 0.0456,
+                        cache_savings_usd: 0.0200,
+                    },
+                },
+            ],
+            ..AnalyticsReport::default()
+        }
+    }
+
+    #[test]
+    fn csv_escape_handles_commas_quotes_and_newlines() {
+        use super::export::csv_escape;
+        assert_eq!(csv_escape("plain"), "plain");
+        assert_eq!(csv_escape("a,b"), "\"a,b\"");
+        assert_eq!(csv_escape("say \"hi\""), "\"say \"\"hi\"\"\"");
+        assert_eq!(csv_escape("line1\nline2"), "\"line1\nline2\"");
+    }
+
+    #[test]
+    fn csv_export_respects_privacy_mode_and_writes_file() {
+        use super::export::{build_conversations_csv, export_report_csv_to_dir};
+        let report = sample_report();
+
+        let plain = build_conversations_csv(&report, false);
+        assert!(plain.starts_with("Conversation,Project,Model,"));
+        assert!(plain.contains("\"Fix \"\"billing\"\", retry logic\",secret-client,Gemini 2.5 Pro"));
+        assert!(plain.contains("Refactor navbar,alpha-app,Claude 3.7 Sonnet"));
+
+        let masked = build_conversations_csv(&report, true);
+        assert!(!masked.contains("secret-client"));
+        assert!(!masked.contains("alpha-app"));
+        assert!(!masked.contains("billing"));
+        assert!(!masked.contains("Refactor navbar"));
+        assert!(masked.contains("Chat #1,Project #2,Gemini 2.5 Pro"));
+        assert!(masked.contains("Chat #2,Project #1,Claude 3.7 Sonnet"));
+
+        let temp_dir = std::env::temp_dir().join(format!(
+            "ai_quota_tray_csv_test_{}",
+            std::process::id()
+        ));
+        let path = export_report_csv_to_dir(&report, true, &temp_dir).expect("export CSV");
+        let saved = std::fs::read_to_string(&path).expect("read exported CSV");
+        assert!(saved.starts_with('\u{FEFF}'));
+        assert!(saved.contains("Chat #1,Project #2"));
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(&temp_dir);
+    }
+
+    #[test]
+    fn conversations_search_and_sort_respect_privacy_mode() {
+        use super::tables::filter_and_sort_conversations;
+        let report = sample_report();
+
+        // Sort by Tokens -> c2 (9000) before c1 (4500)
+        let by_tokens = filter_and_sort_conversations(&report, "", ConversationSort::Tokens, false);
+        assert_eq!(by_tokens[0].1.conversation_id, "c2");
+        assert_eq!(by_tokens[1].1.conversation_id, "c1");
+
+        // Sort by Cost -> c1 (0.1234) before c2 (0.0456)
+        let by_cost = filter_and_sort_conversations(&report, "", ConversationSort::Cost, false);
+        assert_eq!(by_cost[0].1.conversation_id, "c1");
+
+        // Sort by Date -> c2 (1_767_300_000) before c1 (1_767_200_000)
+        let by_date = filter_and_sort_conversations(&report, "", ConversationSort::Date, false);
+        assert_eq!(by_date[0].1.conversation_id, "c2");
+
+        // Privacy mode prevents probing raw hidden project/chat names
+        let leaked =
+            filter_and_sort_conversations(&report, "secret-client", ConversationSort::Tokens, true);
+        assert!(leaked.is_empty());
+
+        let masked_hit =
+            filter_and_sort_conversations(&report, "Project #2", ConversationSort::Tokens, true);
+        assert_eq!(masked_hit.len(), 1);
+        assert_eq!(masked_hit[0].1.conversation_id, "c1");
     }
 }
