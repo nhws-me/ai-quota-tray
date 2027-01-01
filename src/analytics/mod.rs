@@ -5,6 +5,7 @@ pub mod pricing;
 pub mod proto;
 pub mod readers;
 pub mod scanner;
+pub mod worker;
 #[cfg(test)]
 mod tests;
 

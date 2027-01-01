@@ -7,6 +7,8 @@ mod widgets;
 
 use egui::{Align, Color32, CornerRadius, Key, Layout, Margin, RichText, Stroke, Vec2};
 
+use crate::analytics::TodaySummary;
+use crate::dashboard_ui::widgets::{format_tokens_compact, format_usd};
 use crate::providers::UsageSnapshot;
 use crate::theme::{
     get_last_popup_tab, hex_for_percent, set_last_popup_tab, HEX_BG, HEX_CARD, HEX_MUTED, HEX_TEXT,
@@ -38,6 +40,7 @@ pub enum PopupAction {
     Close,
     Refresh,
     OpenSetup,
+    OpenDashboard,
 }
 
 pub struct PopupState {
@@ -73,6 +76,7 @@ impl PopupState {
         ctx: &egui::Context,
         snap: &UsageSnapshot,
         is_refreshing: bool,
+        today_summary: Option<&TodaySummary>,
     ) -> PopupAction {
         let mut action = PopupAction::None;
 
@@ -322,6 +326,63 @@ impl PopupState {
                                         });
                                     });
                                 }
+                            });
+                        });
+                }
+
+                // One-line token summary bar under the `agy` tab
+                if self.active_tab == "agy" {
+                    egui::Frame::new()
+                        .fill(Color32::TRANSPARENT)
+                        .inner_margin(Margin::symmetric(14, 0))
+                        .show(ui, |ui| {
+                            draw_divider(ui, divider);
+                        });
+
+                    egui::Frame::new()
+                        .fill(Color32::TRANSPARENT)
+                        .inner_margin(Margin {
+                            left: 14,
+                            right: 12,
+                            top: 7,
+                            bottom: 7,
+                        })
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let summary_text = match today_summary {
+                                    Some(s) => format!(
+                                        "Today: {} (~{}) · Cache {:.0}%",
+                                        format_tokens_compact(s.total_tokens),
+                                        format_usd(s.estimated_cost_usd),
+                                        s.cache_hit_pct.clamp(0.0, 100.0)
+                                    ),
+                                    None => "Today: -- · Cache --".to_owned(),
+                                };
+                                ui.label(
+                                    RichText::new(summary_text)
+                                        .font(regular_font(11.0))
+                                        .color(muted),
+                                );
+
+                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                    let dash_btn = egui::Button::new(
+                                        RichText::new("Dashboard ↗")
+                                            .font(bold_font(11.0))
+                                            .color(text),
+                                    )
+                                    .fill(tab_active)
+                                    .stroke(Stroke::NONE)
+                                    .corner_radius(CornerRadius::same(8))
+                                    .min_size(Vec2::new(84.0, 22.0));
+
+                                    let resp = ui.add(dash_btn);
+                                    if resp.clicked() {
+                                        action = PopupAction::OpenDashboard;
+                                    }
+                                    if resp.hovered() {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
+                                });
                             });
                         });
                 }

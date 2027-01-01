@@ -39,11 +39,13 @@ const CMD_SHOW_DETAILS: u32 = 1001;
 const CMD_REFRESH: u32 = 1002;
 const CMD_OPEN_SETUP: u32 = 1003;
 const CMD_QUIT: u32 = 1004;
+const CMD_OPEN_DASHBOARD: u32 = 1005;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEvent {
     LeftClick,
     MenuShowDetails,
+    MenuOpenDashboard,
     MenuRefresh,
     MenuOpenSetup,
     MenuQuit,
@@ -176,6 +178,7 @@ unsafe fn show_context_menu(hwnd: HWND, data: &WindowUserData) {
 
     let items: &[(u32, Option<&str>)] = &[
         (CMD_SHOW_DETAILS, Some("ดูรายละเอียดทั้งหมด")),
+        (CMD_OPEN_DASHBOARD, Some("Token Usage Dashboard...")),
         (CMD_REFRESH, Some("รีเฟรชทันที")),
         (CMD_OPEN_SETUP, Some("ตั้งค่าบริการ AI...")),
         (0, None),
@@ -209,6 +212,7 @@ unsafe fn show_context_menu(hwnd: HWND, data: &WindowUserData) {
 
     let evt = match cmd {
         CMD_SHOW_DETAILS => Some(TrayEvent::MenuShowDetails),
+        CMD_OPEN_DASHBOARD => Some(TrayEvent::MenuOpenDashboard),
         CMD_REFRESH => Some(TrayEvent::MenuRefresh),
         CMD_OPEN_SETUP => Some(TrayEvent::MenuOpenSetup),
         CMD_QUIT => Some(TrayEvent::MenuQuit),
