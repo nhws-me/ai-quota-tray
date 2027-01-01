@@ -2,6 +2,8 @@
 
 #[allow(dead_code)]
 mod analytics;
+#[allow(dead_code)]
+mod dashboard_ui;
 mod icon_render;
 mod popup_ui;
 mod providers;
