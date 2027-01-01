@@ -393,7 +393,26 @@ impl eframe::App for QuotaTrayApp {
     }
 }
 
+fn install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown location".to_string());
+        let payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "non-string panic payload".to_string()
+        };
+        log_error(&format!("PANIC at {location}: {payload}"));
+    }));
+}
+
 fn main() {
+    install_panic_hook();
+
     let Some(_instance_guard) = SingleInstanceGuard::acquire() else {
         return;
     };

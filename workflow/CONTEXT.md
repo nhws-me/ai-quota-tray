@@ -8,7 +8,7 @@
 - Native Win32 System Tray (`windows-sys` 0.59 `Shell_NotifyIconW` / `TrackPopupMenu`) + `ab_glyph` 0.2 + `image` 0.25 (วาดไอคอน 64×64)
 - `chrono` 0.4 + `serde` / `serde_json` 1 + `windows-sys` 0.59 (`winresource` ฝัง `assets/app.ico`)
 - CLI ภายนอก: `agy` (`%LOCALAPPDATA%\agy\bin\agy.exe`), `gh` (`GitHub CLI` สำหรับ Copilot quota)
-- GitHub Repo (Private): `https://github.com/nhws-me/ai-quota-tray` (branch `main`)
+- GitHub Repo (Public): `https://github.com/nhws-me/ai-quota-tray` (branch `main`)
 
 ## โครงสร้างไฟล์
 - `Cargo.toml` / `build.rs` — dependencies, `[profile.release]` (`opt-level = "s"`, `lto = true`, `strip = true`) และฝัง `assets/app.ico`

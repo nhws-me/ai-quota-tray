@@ -11,6 +11,7 @@
 *(ว่าง)*
 
 ## Done (ล่าสุด)
+- [x] Phase 1 (CheckPro) — แก้ `README.md` (`tray-icon` → Native Win32 System Tray / `windows-sys`), แก้ `workflow/CONTEXT.md` (GitHub Repo เป็น `Public`), เพิ่ม panic hook (`install_panic_hook`) ใน `src/main.rs` ให้เขียนลง `agy_tray.log`, สร้าง `.github/workflows/ci.yml` (`cargo check` + `cargo test` บน `windows-latest`) และผ่าน `cargo check` / `cargo test` (21 passed)
 - [x] ขยายตัวเลขบนไอคอน System Tray ให้ใหญ่เต็มกรอบมากที่สุด (`src/icon_render/mod.rs`), เพิ่ม `LICENSE` (MIT), เปิด Repo เป็น Public และปล่อย GitHub Release `v0.1.0` พร้อมแนบ `ai-quota-tray.exe`
 - [x] Phase 1 — ปรับโฉมหน้า Popup รายละเอียด AI ให้มินิมอลขึ้น: แท็บทรงแคปซูลรวม (Segmented Pill `#26262B` / active `#3A3A42`), ซ่อนปุ่ม `✕`, ตัดแถบชื่อค่ายซ้ำใต้แท็บ, ลดเส้นคั่นระหว่างแถวใช้ช่องว่างแทน, คง 2 คอลัมน์ + หลอดลายเฉียงเดิม และปรับกรอบนอกโค้งมน (14px พร้อมเปิดพื้นหลังโปร่งใสใน `src/main.rs`)
 - [x] เพิ่ม metadata พื้นฐานใน `Cargo.toml` (`description`, `repository`, `license`) และผ่าน `cargo check` / `cargo test` (21 passed)

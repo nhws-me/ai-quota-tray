@@ -1,6 +1,6 @@
 # ai-quota-tray
 
-แอป Native Rust (Pure Rust: `eframe`/`egui` + `tray-icon`) แสดงโควต้า AI แบบมินิมอลบน **Windows 11 System Tray**
+แอป Native Rust (Pure Rust: `eframe`/`egui` + Native Win32 System Tray / `windows-sys`) แสดงโควต้า AI แบบมินิมอลบน **Windows 11 System Tray**
 
 ## ฟีเจอร์
 - แสดง **1 ไอคอนกรอบสี่เหลี่ยม Meter** พื้นเข้ม (`#111827`) ที่ System Tray: ตัวเลขขาวใหญ่ตรงกลางคือ `5H` (ราย 5 ชั่วโมง) และขอบสีรอบกรอบคือ `WK` (รายสัปดาห์) วิ่ง ล่าง→ขวา→บน→ซ้าย (ด้านละ 25%)
