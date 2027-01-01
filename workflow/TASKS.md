@@ -11,6 +11,8 @@
 *(ว่าง)*
 
 ## Done (ล่าสุด)
+- [x] ขยายตัวเลขบนไอคอน System Tray ให้ใหญ่เต็มกรอบมากที่สุด (`src/icon_render/mod.rs`), เพิ่ม `LICENSE` (MIT), เปิด Repo เป็น Public และปล่อย GitHub Release `v0.1.0` พร้อมแนบ `ai-quota-tray.exe`
+- [x] Phase 1 — ปรับโฉมหน้า Popup รายละเอียด AI ให้มินิมอลขึ้น: แท็บทรงแคปซูลรวม (Segmented Pill `#26262B` / active `#3A3A42`), ซ่อนปุ่ม `✕`, ตัดแถบชื่อค่ายซ้ำใต้แท็บ, ลดเส้นคั่นระหว่างแถวใช้ช่องว่างแทน, คง 2 คอลัมน์ + หลอดลายเฉียงเดิม และปรับกรอบนอกโค้งมน (14px พร้อมเปิดพื้นหลังโปร่งใสใน `src/main.rs`)
 - [x] เพิ่ม metadata พื้นฐานใน `Cargo.toml` (`description`, `repository`, `license`) และผ่าน `cargo check` / `cargo test` (21 passed)
 - [x] เพิ่มหัวข้อ "การปล่อยเวอร์ชัน (GitHub Releases)" ใน `README.md` อธิบายขั้นตอนแนบไฟล์ `ai-quota-tray.exe` สำหรับแจกจ่ายโดยไม่ต้องติดตั้ง Rust
 - [x] แตกไฟล์ Rust ที่เกิน 500 บรรทัดให้เป็นไฟล์ย่อย (`src/setup_ui/`, `src/providers/`, `src/popup_ui/`, `src/icon_render/` ทุกไฟล์ ≤ 441 บรรทัด) และอัปเดตแผนที่ไฟล์ใน `workflow/CONTEXT.md`

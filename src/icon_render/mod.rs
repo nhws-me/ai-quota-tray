@@ -14,7 +14,7 @@ pub use tooltip::build_combined_tooltip;
 
 const FONT_BYTES: &[u8] = include_bytes!("../../fonts/IBMPlexSansThai-Bold.ttf");
 const SUPERSAMPLE_SCALE: usize = 4;
-const BORDER_WIDTH_HI: usize = 18; // ~4.5px at 64x64
+const BORDER_WIDTH_HI: usize = 16; // 4px at 64x64 (1px at 16x16 taskbar)
 
 fn bold_font() -> Option<&'static FontRef<'static>> {
     static FONT: OnceLock<Option<FontRef<'static>>> = OnceLock::new();
@@ -73,41 +73,46 @@ fn blend_pixel(buf: &mut [u8], stride: usize, x: i32, y: i32, color: [u8; 4], co
     buf[i + 3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
 }
 
-/// Measure laid-out glyph outlines at a given pixel scale, returning their tight ink bounds.
+/// Measure laid-out glyph outlines at a given pixel scale, packing glyphs tightly
+/// by their ink width with `gap_px` between them so digits fill small tray icons.
 fn layout_glyphs(
     font: &FontRef<'static>,
     text: &str,
     scale_px: f32,
-) -> (Vec<ab_glyph::OutlinedGlyph>, Option<(f32, f32, f32, f32)>) {
+    gap_px: f32,
+) -> (Vec<(ab_glyph::OutlinedGlyph, f32)>, Option<(f32, f32, f32, f32)>) {
     let scaled = font.as_scaled(PxScale::from(scale_px));
     let mut caret_x = 0.0f32;
     let baseline_y = scaled.ascent();
-    let mut prev_id = None;
     let mut outlined = Vec::with_capacity(text.len());
     let mut bounds: Option<(f32, f32, f32, f32)> = None;
 
-    for ch in text.chars() {
+    for (idx, ch) in text.chars().enumerate() {
         let gid = scaled.glyph_id(ch);
-        if let Some(prev) = prev_id {
-            caret_x += scaled.kern(prev, gid);
-        }
-        let glyph =
-            gid.with_scale_and_position(PxScale::from(scale_px), point(caret_x, baseline_y));
-        caret_x += scaled.h_advance(gid);
-        prev_id = Some(gid);
+        let glyph = gid.with_scale_and_position(PxScale::from(scale_px), point(0.0, baseline_y));
 
         if let Some(og) = font.outline_glyph(glyph) {
             let bb = og.px_bounds();
+            let shift_x = if idx == 0 {
+                -bb.min.x
+            } else {
+                caret_x + gap_px - bb.min.x
+            };
+            let min_x = bb.min.x + shift_x;
+            let max_x = bb.max.x + shift_x;
             bounds = Some(match bounds {
-                None => (bb.min.x, bb.min.y, bb.max.x, bb.max.y),
-                Some((min_x, min_y, max_x, max_y)) => (
-                    min_x.min(bb.min.x),
-                    min_y.min(bb.min.y),
-                    max_x.max(bb.max.x),
-                    max_y.max(bb.max.y),
+                None => (min_x, bb.min.y, max_x, bb.max.y),
+                Some((bmin_x, bmin_y, bmax_x, bmax_y)) => (
+                    bmin_x.min(min_x),
+                    bmin_y.min(bb.min.y),
+                    bmax_x.max(max_x),
+                    bmax_y.max(bb.max.y),
                 ),
             });
-            outlined.push(og);
+            caret_x = max_x;
+            outlined.push((og, shift_x));
+        } else {
+            caret_x += scaled.h_advance(gid);
         }
     }
 
@@ -118,23 +123,24 @@ fn draw_centered_text(buf: &mut [u8], size: usize, text: &str, color: [u8; 4]) {
     let Some(font) = bold_font() else {
         return;
     };
-    let max_text_w = (size - BORDER_WIDTH_HI * 2 - 14) as f32;
-    let max_text_h = (size - BORDER_WIDTH_HI * 2 - 16) as f32;
-    let mut font_size = if text.chars().count() >= 3 {
-        128.0f32
-    } else {
-        188.0f32
-    };
+    let max_text_w = (size - BORDER_WIDTH_HI * 2 - 4) as f32;
+    let max_text_h = (size - BORDER_WIDTH_HI * 2 - 4) as f32;
+    let gap_px = if text.chars().count() >= 3 { 4.0 } else { 8.0 };
 
-    let (mut glyphs, mut bounds) = layout_glyphs(font, text, font_size);
+    // Start well above the inner box because IBM Plex Sans Thai has tall
+    // vertical metrics reserved for Thai diacritics; shrink until tight ink
+    // bounds fill as much of the inner square as possible.
+    let mut font_size = 360.0f32;
+
+    let (mut glyphs, mut bounds) = layout_glyphs(font, text, font_size, gap_px);
     while font_size > 56.0 {
         if let Some((min_x, min_y, max_x, max_y)) = bounds {
             if (max_x - min_x) <= max_text_w && (max_y - min_y) <= max_text_h {
                 break;
             }
         }
-        font_size -= 4.0;
-        let next = layout_glyphs(font, text, font_size);
+        font_size -= 2.0;
+        let next = layout_glyphs(font, text, font_size, gap_px);
         glyphs = next.0;
         bounds = next.1;
     }
@@ -147,9 +153,9 @@ fn draw_centered_text(buf: &mut [u8], size: usize, text: &str, color: [u8; 4]) {
     let offset_x = ((size as f32 - tw) / 2.0 - min_x).round() as i32;
     let offset_y = ((size as f32 - th) / 2.0 - min_y).round() as i32;
 
-    for og in glyphs {
+    for (og, shift_x) in glyphs {
         let bb = og.px_bounds();
-        let gx = bb.min.x.floor() as i32 + offset_x;
+        let gx = (bb.min.x + shift_x).floor() as i32 + offset_x;
         let gy = bb.min.y.floor() as i32 + offset_y;
         og.draw(|px, py, coverage| {
             blend_pixel(buf, size, gx + px as i32, gy + py as i32, color, coverage);

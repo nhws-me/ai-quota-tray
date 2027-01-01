@@ -316,6 +316,10 @@ impl QuotaTrayApp {
 }
 
 impl eframe::App for QuotaTrayApp {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        egui::Rgba::TRANSPARENT.to_array()
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_tray_events(ctx);
         self.sync_tray_from_snapshot();
@@ -409,6 +413,7 @@ fn main() {
         .with_inner_size([HIDDEN_SIZE.x, HIDDEN_SIZE.y])
         .with_position([HIDDEN_POS.x, HIDDEN_POS.y])
         .with_decorations(false)
+        .with_transparent(true)
         .with_resizable(false)
         .with_always_on_top()
         .with_taskbar(false);

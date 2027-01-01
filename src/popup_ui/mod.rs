@@ -9,8 +9,7 @@ use egui::{Align, Color32, CornerRadius, Key, Layout, Margin, RichText, Stroke, 
 
 use crate::providers::UsageSnapshot;
 use crate::theme::{
-    get_last_popup_tab, hex_for_percent, set_last_popup_tab, HEX_BG, HEX_BORDER, HEX_CARD,
-    HEX_MUTED, HEX_TEXT,
+    get_last_popup_tab, hex_for_percent, set_last_popup_tab, HEX_BG, HEX_CARD, HEX_MUTED, HEX_TEXT,
 };
 
 pub use helpers::{get_work_area, install_thai_fonts};
@@ -19,8 +18,12 @@ use widgets::{draw_divider, draw_striped_progress_bar, find_provider};
 
 pub const POPUP_WIDTH: f32 = 400.0;
 
-const HEX_TAB_ACTIVE: &str = "#32323A";
-const HEX_DIVIDER: &str = "#2E2E36";
+const POPUP_CORNER_RADIUS: u8 = 14;
+const PILL_TRACK_RADIUS: u8 = 16;
+const PILL_ITEM_RADIUS: u8 = 13;
+const HEX_TAB_ACTIVE: &str = "#3A3A42";
+const HEX_DIVIDER: &str = "#26262B";
+const HEX_OUTER_BORDER: &str = "#2E2E36";
 
 const TAB_DEFS: [(&str, &str, &str); 4] = [
     ("agy", "agy", "antigravity"),
@@ -79,7 +82,7 @@ impl PopupState {
 
         let bg = parse_hex_color(HEX_BG);
         let card = parse_hex_color(HEX_CARD);
-        let border = parse_hex_color(HEX_BORDER);
+        let border = parse_hex_color(HEX_OUTER_BORDER);
         let text = parse_hex_color(HEX_TEXT);
         let muted = parse_hex_color(HEX_MUTED);
         let tab_active = parse_hex_color(HEX_TAB_ACTIVE);
@@ -87,6 +90,7 @@ impl PopupState {
 
         let outer_frame = egui::Frame::new()
             .fill(bg)
+            .corner_radius(CornerRadius::same(POPUP_CORNER_RADIUS))
             .stroke(Stroke::new(1.0_f32, border))
             .inner_margin(Margin::same(0));
 
@@ -96,63 +100,61 @@ impl PopupState {
                 ui.set_width(POPUP_WIDTH - 2.0);
                 ui.spacing_mut().item_spacing = Vec2::ZERO;
 
-                // Top tab bar
+                // Top segmented pill tab bar (full-width, no close button)
                 egui::Frame::new()
-                    .fill(bg)
-                    .inner_margin(Margin::symmetric(10, 8))
+                    .fill(Color32::TRANSPARENT)
+                    .inner_margin(Margin {
+                        left: 12,
+                        right: 12,
+                        top: 12,
+                        bottom: 6,
+                    })
                     .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 0.0);
+                        let track_frame = egui::Frame::new()
+                            .fill(card)
+                            .corner_radius(CornerRadius::same(PILL_TRACK_RADIUS))
+                            .inner_margin(Margin::same(3));
 
-                            for (key, label_text, _token) in TAB_DEFS {
-                                let is_active = self.active_tab == key;
-                                let btn_text = RichText::new(label_text)
-                                    .font(if is_active {
-                                        bold_font(12.5)
-                                    } else {
-                                        regular_font(12.5)
-                                    })
-                                    .color(if is_active { text } else { muted });
+                        track_frame.show(ui, |ui| {
+                            let tab_gap = 2.0_f32;
+                            let count = TAB_DEFS.len() as f32;
+                            let inner_w = ui.available_width();
+                            let tab_w = ((inner_w - tab_gap * (count - 1.0)) / count).max(40.0);
 
-                                let btn = egui::Button::new(btn_text)
-                                    .fill(if is_active {
-                                        tab_active
-                                    } else {
-                                        Color32::TRANSPARENT
-                                    })
-                                    .stroke(Stroke::NONE)
-                                    .corner_radius(CornerRadius::same(4))
-                                    .min_size(Vec2::new(0.0, 26.0));
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(tab_gap, 0.0);
 
-                                let resp = ui.add(btn);
-                                if resp.clicked() {
-                                    self.set_active_tab(key);
-                                }
-                                if resp.hovered() {
-                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                                }
-                            }
+                                for (key, label_text, _token) in TAB_DEFS {
+                                    let is_active = self.active_tab == key;
+                                    let btn_text = RichText::new(label_text)
+                                        .font(if is_active {
+                                            bold_font(12.5)
+                                        } else {
+                                            regular_font(12.5)
+                                        })
+                                        .color(if is_active { text } else { muted });
 
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                let close_btn = egui::Button::new(
-                                    RichText::new("✕").font(regular_font(13.0)).color(muted),
-                                )
-                                .fill(Color32::TRANSPARENT)
-                                .stroke(Stroke::NONE)
-                                .min_size(Vec2::new(26.0, 26.0));
+                                    let btn = egui::Button::new(btn_text)
+                                        .fill(if is_active {
+                                            tab_active
+                                        } else {
+                                            Color32::TRANSPARENT
+                                        })
+                                        .stroke(Stroke::NONE)
+                                        .corner_radius(CornerRadius::same(PILL_ITEM_RADIUS))
+                                        .min_size(Vec2::new(tab_w, 26.0));
 
-                                let resp = ui.add(close_btn);
-                                if resp.clicked() {
-                                    action = PopupAction::Close;
-                                }
-                                if resp.hovered() {
-                                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    let resp = ui.add(btn);
+                                    if resp.clicked() {
+                                        self.set_active_tab(key);
+                                    }
+                                    if resp.hovered() {
+                                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                                    }
                                 }
                             });
                         });
                     });
-
-                draw_divider(ui, divider);
 
                 // Body
                 let token = TAB_DEFS
@@ -164,7 +166,7 @@ impl PopupState {
 
                 if snap.providers.is_empty() {
                     egui::Frame::new()
-                        .fill(bg)
+                        .fill(Color32::TRANSPARENT)
                         .inner_margin(Margin::symmetric(16, 18))
                         .show(ui, |ui| {
                             ui.label(
@@ -185,7 +187,7 @@ impl PopupState {
                         .unwrap_or("ยังไม่มีข้อมูลโควต้าสำหรับค่ายนี้");
 
                     egui::Frame::new()
-                        .fill(bg)
+                        .fill(Color32::TRANSPARENT)
                         .inner_margin(Margin::symmetric(16, 16))
                         .show(ui, |ui| {
                             ui.vertical(|ui| {
@@ -206,140 +208,141 @@ impl PopupState {
                             });
                         });
                 } else if let Some(prov) = prov {
-                    // Provider subtitle bar
-                    egui::Frame::new()
-                        .fill(card)
-                        .inner_margin(Margin::symmetric(14, 6))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.label(
-                                RichText::new(&prov.name)
-                                    .font(bold_font(12.5))
-                                    .color(text),
-                            );
-                        });
-
-                    draw_divider(ui, divider);
-
                     let left_col_w = 104.0;
                     let col_gap = 12.0;
                     let bar_w = (POPUP_WIDTH - 2.0 - 28.0 - left_col_w - col_gap).max(120.0);
                     let bar_h = 14.0;
 
-                    for (idx, item) in prov.items.iter().enumerate() {
-                        if idx > 0 {
-                            draw_divider(ui, divider);
-                        }
+                    egui::Frame::new()
+                        .fill(Color32::TRANSPARENT)
+                        .inner_margin(Margin {
+                            left: 14,
+                            right: 14,
+                            top: 10,
+                            bottom: 12,
+                        })
+                        .show(ui, |ui| {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing = Vec2::new(0.0, 14.0);
 
-                        egui::Frame::new()
-                            .fill(bg)
-                            .inner_margin(Margin::symmetric(14, 11))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing = Vec2::new(col_gap, 0.0);
+                                for item in &prov.items {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing = Vec2::new(col_gap, 0.0);
 
-                                    // Left column: label + big bold % left / status text
-                                    ui.allocate_ui_with_layout(
-                                        Vec2::new(left_col_w, 0.0),
-                                        Layout::top_down(Align::Min),
-                                        |ui| {
-                                            ui.set_min_width(left_col_w);
-                                            ui.set_max_width(left_col_w);
-                                            ui.spacing_mut().item_spacing = Vec2::new(0.0, 1.0);
+                                        // Left column: label + big bold % left / status text
+                                        ui.allocate_ui_with_layout(
+                                            Vec2::new(left_col_w, 0.0),
+                                            Layout::top_down(Align::Min),
+                                            |ui| {
+                                                ui.set_min_width(left_col_w);
+                                                ui.set_max_width(left_col_w);
+                                                ui.spacing_mut().item_spacing = Vec2::new(0.0, 1.0);
 
-                                            ui.label(
-                                                RichText::new(&item.label)
-                                                    .font(bold_font(12.5))
-                                                    .color(text),
-                                            );
+                                                ui.label(
+                                                    RichText::new(&item.label)
+                                                        .font(bold_font(12.5))
+                                                        .color(text),
+                                                );
 
-                                            let val_color =
-                                                parse_hex_color(hex_for_percent(item.pct));
+                                                let val_color =
+                                                    parse_hex_color(hex_for_percent(item.pct));
 
-                                            ui.horizontal(|ui| {
-                                                ui.spacing_mut().item_spacing =
-                                                    Vec2::new(4.0, 0.0);
-                                                if let Some(pct) = item.pct {
-                                                    ui.label(
-                                                        RichText::new(format!("{pct}%"))
-                                                            .font(bold_font(22.0))
-                                                            .color(text),
-                                                    );
-                                                    ui.with_layout(
-                                                        Layout::left_to_right(Align::BOTTOM),
-                                                        |ui| {
-                                                            ui.add_space(0.0);
-                                                            ui.label(
-                                                                RichText::new("เหลือ")
-                                                                    .font(regular_font(11.0))
-                                                                    .color(muted),
-                                                            );
-                                                        },
-                                                    );
-                                                } else {
-                                                    let status = if item.status_text.is_empty() {
-                                                        "N/A"
+                                                ui.horizontal(|ui| {
+                                                    ui.spacing_mut().item_spacing =
+                                                        Vec2::new(4.0, 0.0);
+                                                    if let Some(pct) = item.pct {
+                                                        ui.label(
+                                                            RichText::new(format!("{pct}%"))
+                                                                .font(bold_font(22.0))
+                                                                .color(text),
+                                                        );
+                                                        ui.with_layout(
+                                                            Layout::left_to_right(Align::BOTTOM),
+                                                            |ui| {
+                                                                ui.add_space(0.0);
+                                                                ui.label(
+                                                                    RichText::new("เหลือ")
+                                                                        .font(regular_font(11.0))
+                                                                        .color(muted),
+                                                                );
+                                                            },
+                                                        );
                                                     } else {
-                                                        item.status_text.as_str()
-                                                    };
-                                                    ui.label(
-                                                        RichText::new(status)
-                                                            .font(bold_font(15.5))
-                                                            .color(val_color),
-                                                    );
-                                                }
-                                            });
-                                        },
-                                    );
+                                                        let status = if item.status_text.is_empty() {
+                                                            "N/A"
+                                                        } else {
+                                                            item.status_text.as_str()
+                                                        };
+                                                        ui.label(
+                                                            RichText::new(status)
+                                                                .font(bold_font(15.5))
+                                                                .color(val_color),
+                                                        );
+                                                    }
+                                                });
+                                            },
+                                        );
 
-                                    // Right column: rounded striped bar + reset text below
-                                    ui.vertical(|ui| {
-                                        ui.set_min_width(bar_w);
-                                        ui.set_max_width(bar_w);
-                                        ui.spacing_mut().item_spacing = Vec2::new(0.0, 5.0);
-                                        ui.add_space(6.0);
+                                        // Right column: rounded striped bar + reset text below
+                                        ui.vertical(|ui| {
+                                            ui.set_min_width(bar_w);
+                                            ui.set_max_width(bar_w);
+                                            ui.spacing_mut().item_spacing = Vec2::new(0.0, 5.0);
+                                            ui.add_space(6.0);
 
-                                        if let Some(pct) = item.pct {
-                                            let val_color =
-                                                parse_hex_color(hex_for_percent(item.pct));
-                                            draw_striped_progress_bar(
-                                                ui, bar_w, bar_h, pct, val_color,
-                                            );
-                                        }
-
-                                        let mut meta_parts = Vec::new();
-                                        if let Some(rt) = item.reset_time.as_deref() {
-                                            let formatted = format_reset_thai(Some(rt));
-                                            if !formatted.is_empty() {
-                                                meta_parts.push(formatted);
+                                            if let Some(pct) = item.pct {
+                                                let val_color =
+                                                    parse_hex_color(hex_for_percent(item.pct));
+                                                draw_striped_progress_bar(
+                                                    ui, bar_w, bar_h, pct, val_color,
+                                                );
                                             }
-                                        }
-                                        if !item.detail.is_empty() {
-                                            meta_parts.push(item.detail.clone());
-                                        }
 
-                                        if !meta_parts.is_empty() {
-                                            ui.add(
-                                                egui::Label::new(
-                                                    RichText::new(meta_parts.join(" · "))
-                                                        .font(regular_font(11.0))
-                                                        .color(muted),
-                                                )
-                                                .wrap(),
-                                            );
-                                        }
+                                            let mut meta_parts = Vec::new();
+                                            if let Some(rt) = item.reset_time.as_deref() {
+                                                let formatted = format_reset_thai(Some(rt));
+                                                if !formatted.is_empty() {
+                                                    meta_parts.push(formatted);
+                                                }
+                                            }
+                                            if !item.detail.is_empty() {
+                                                meta_parts.push(item.detail.clone());
+                                            }
+
+                                            if !meta_parts.is_empty() {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(meta_parts.join(" · "))
+                                                            .font(regular_font(11.0))
+                                                            .color(muted),
+                                                    )
+                                                    .wrap(),
+                                                );
+                                            }
+                                        });
                                     });
-                                });
+                                }
                             });
-                    }
+                        });
                 }
 
-                draw_divider(ui, divider);
+                // Subtle inset divider separating footer
+                egui::Frame::new()
+                    .fill(Color32::TRANSPARENT)
+                    .inner_margin(Margin::symmetric(14, 0))
+                    .show(ui, |ui| {
+                        draw_divider(ui, divider);
+                    });
 
                 // Footer
                 egui::Frame::new()
-                    .fill(bg)
-                    .inner_margin(Margin::symmetric(14, 8))
+                    .fill(Color32::TRANSPARENT)
+                    .inner_margin(Margin {
+                        left: 14,
+                        right: 14,
+                        top: 8,
+                        bottom: 10,
+                    })
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             let footer_text = if is_refreshing {
