@@ -49,12 +49,20 @@ pub(crate) fn render_breakdown_section(
         let col_w = ((avail_w - gap) * 0.5).floor();
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            ui.allocate_ui(Vec2::new(col_w, 0.0), |ui| {
-                filter_changed |= render_project_breakdown_card(ui, report, filter, privacy_mode);
-            });
-            ui.allocate_ui(Vec2::new(avail_w - gap - col_w, 0.0), |ui| {
-                render_model_breakdown_card(ui, report);
-            });
+            ui.allocate_ui_with_layout(
+                Vec2::new(col_w, 0.0),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    filter_changed |= render_project_breakdown_card(ui, report, filter, privacy_mode);
+                },
+            );
+            ui.allocate_ui_with_layout(
+                Vec2::new(avail_w - gap - col_w, 0.0),
+                Layout::top_down(Align::LEFT),
+                |ui| {
+                    render_model_breakdown_card(ui, report);
+                },
+            );
         });
     } else {
         filter_changed |= render_project_breakdown_card(ui, report, filter, privacy_mode);
@@ -275,7 +283,7 @@ pub(crate) fn render_conversations_explorer(
 
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.horizontal_wrapped(|ui| {
+        ui.horizontal(|ui| {
             ui.label(
                 RichText::new("Conversations Explorer")
                     .size(13.5)

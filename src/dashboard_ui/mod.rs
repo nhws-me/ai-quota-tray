@@ -8,7 +8,7 @@ pub mod ring;
 pub mod tables;
 pub mod widgets;
 
-use egui::{CentralPanel, Frame, Margin, ScrollArea, Vec2};
+use egui::{Align, CentralPanel, Frame, Layout, Margin, ScrollArea, Vec2};
 
 use crate::analytics::{AnalyticsFilter, AnalyticsReport};
 use crate::theme::HEX_BG;
@@ -133,12 +133,20 @@ impl DashboardState {
                     let right_w = (avail_w - gap - left_w).max(240.0);
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
-                        ui.allocate_ui(Vec2::new(left_w, 0.0), |ui| {
-                            render_usage_timeline_card(ui, report, &mut self.granularity);
-                        });
-                        ui.allocate_ui(Vec2::new(right_w, 0.0), |ui| {
-                            render_token_composition_card(ui, &report.totals);
-                        });
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(left_w, 0.0),
+                            Layout::top_down(Align::LEFT),
+                            |ui| {
+                                render_usage_timeline_card(ui, report, &mut self.granularity);
+                            },
+                        );
+                        ui.allocate_ui_with_layout(
+                            Vec2::new(right_w, 0.0),
+                            Layout::top_down(Align::LEFT),
+                            |ui| {
+                                render_token_composition_card(ui, &report.totals);
+                            },
+                        );
                     });
                 } else {
                     render_usage_timeline_card(ui, report, &mut self.granularity);
