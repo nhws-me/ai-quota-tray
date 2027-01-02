@@ -8,6 +8,7 @@ use egui::{
 use crate::analytics::{AnalyticsReport, TimeBucket, TokenTotals};
 use crate::theme::{HEX_BORDER, HEX_MUTED, HEX_TEXT};
 
+use super::i18n::{strings, DashboardLang};
 use super::widgets::{
     card_frame, format_int_commas, format_tokens_compact, format_usd, hex_color, HEX_SERIES_CACHE,
     HEX_SERIES_OUTPUT, HEX_SERIES_THINKING, HEX_SERIES_UNCACHED,
@@ -60,7 +61,9 @@ pub(crate) fn render_usage_timeline_card(
     ui: &mut Ui,
     report: &AnalyticsReport,
     granularity: &mut TimelineGranularity,
+    lang: DashboardLang,
 ) {
+    let t = strings(lang);
     let text = hex_color(HEX_TEXT);
     let muted = hex_color(HEX_MUTED);
     let border = hex_color(HEX_BORDER);
@@ -71,16 +74,12 @@ pub(crate) fn render_usage_timeline_card(
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.label(
-                    RichText::new("Usage Timeline")
+                    RichText::new(t.timeline_title)
                         .size(14.5)
                         .strong()
                         .color(text),
                 );
-                ui.label(
-                    RichText::new("Stacked token volume over time · Hover bars for details")
-                        .size(11.0)
-                        .color(muted),
-                );
+                ui.label(RichText::new(t.timeline_subtitle).size(11.0).color(muted));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 Frame::NONE
@@ -92,8 +91,8 @@ pub(crate) fn render_usage_timeline_card(
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 2.0;
                             for (g, lbl) in [
-                                (TimelineGranularity::Daily, "Daily"),
-                                (TimelineGranularity::Monthly, "Monthly"),
+                                (TimelineGranularity::Daily, t.timeline_daily),
+                                (TimelineGranularity::Monthly, t.timeline_monthly),
                             ] {
                                 let active = *granularity == g;
                                 let btn = egui::Button::new(
@@ -104,7 +103,7 @@ pub(crate) fn render_usage_timeline_card(
                                 .fill(if active { border } else { Color32::TRANSPARENT })
                                 .stroke(Stroke::NONE)
                                 .corner_radius(CornerRadius::same(5))
-                                .min_size(Vec2::new(52.0, 22.0));
+                                .min_size(Vec2::new(56.0, 22.0));
                                 if ui.add(btn).clicked() {
                                     *granularity = g;
                                 }
@@ -115,7 +114,7 @@ pub(crate) fn render_usage_timeline_card(
         });
 
         ui.add_space(8.0);
-        render_series_legend(ui);
+        render_series_legend(ui, lang);
         ui.add_space(10.0);
 
         let buckets: &[TimeBucket] = match *granularity {
@@ -131,24 +130,25 @@ pub(crate) fn render_usage_timeline_card(
             ui.painter().text(
                 rect.center(),
                 Align2::CENTER_CENTER,
-                "No token usage recorded for the selected filters",
+                t.timeline_empty,
                 FontId::proportional(12.5),
                 muted,
             );
             return;
         }
 
-        draw_stacked_bars(ui, buckets, *granularity);
+        draw_stacked_bars(ui, buckets, *granularity, lang);
     });
 }
 
-fn render_series_legend(ui: &mut Ui) {
+fn render_series_legend(ui: &mut Ui, lang: DashboardLang) {
+    let t = strings(lang);
     let muted = hex_color(HEX_MUTED);
     let items = [
-        ("Cache Read", HEX_SERIES_CACHE),
-        ("Uncached Input", HEX_SERIES_UNCACHED),
-        ("Output", HEX_SERIES_OUTPUT),
-        ("Thinking", HEX_SERIES_THINKING),
+        (t.series_cache_read, HEX_SERIES_CACHE),
+        (t.series_uncached_input, HEX_SERIES_UNCACHED),
+        (t.series_output, HEX_SERIES_OUTPUT),
+        (t.series_thinking, HEX_SERIES_THINKING),
     ];
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 14.0;
@@ -164,7 +164,12 @@ fn render_series_legend(ui: &mut Ui) {
     });
 }
 
-fn draw_stacked_bars(ui: &mut Ui, buckets: &[TimeBucket], granularity: TimelineGranularity) {
+fn draw_stacked_bars(
+    ui: &mut Ui,
+    buckets: &[TimeBucket],
+    granularity: TimelineGranularity,
+    lang: DashboardLang,
+) {
     let avail_w = ui.available_width().max(200.0);
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(avail_w, CHART_HEIGHT), Sense::hover());
@@ -284,12 +289,13 @@ fn draw_stacked_bars(ui: &mut Ui, buckets: &[TimeBucket], granularity: TimelineG
     if let Some(idx) = hovered_idx {
         let b = &buckets[idx];
         response.on_hover_ui_at_pointer(|ui| {
-            render_bar_tooltip(ui, b);
+            render_bar_tooltip(ui, b, lang);
         });
     }
 }
 
-fn render_bar_tooltip(ui: &mut Ui, bucket: &TimeBucket) {
+fn render_bar_tooltip(ui: &mut Ui, bucket: &TimeBucket, lang: DashboardLang) {
+    let t_str = strings(lang);
     let text = hex_color(HEX_TEXT);
     let muted = hex_color(HEX_MUTED);
     let t = &bucket.totals;
@@ -298,9 +304,11 @@ fn render_bar_tooltip(ui: &mut Ui, bucket: &TimeBucket) {
     ui.label(RichText::new(&bucket.label).size(12.5).strong().color(text));
     ui.label(
         RichText::new(format!(
-            "Total: {} · {} calls · ~{}",
+            "{}: {} · {} {} · ~{}",
+            t_str.tooltip_total,
             format_tokens_compact(t.total_tokens()),
             format_int_commas(t.request_count),
+            t_str.tooltip_calls,
             format_usd(t.estimated_cost_usd)
         ))
         .size(11.0)
@@ -309,10 +317,14 @@ fn render_bar_tooltip(ui: &mut Ui, bucket: &TimeBucket) {
     ui.add_space(4.0);
 
     for (name, val, hex) in [
-        ("Cache Read", t.cache_read_tokens, HEX_SERIES_CACHE),
-        ("Uncached Input", t.input_tokens, HEX_SERIES_UNCACHED),
-        ("Output", t.output_tokens, HEX_SERIES_OUTPUT),
-        ("Thinking", t.thought_tokens, HEX_SERIES_THINKING),
+        (t_str.series_cache_read, t.cache_read_tokens, HEX_SERIES_CACHE),
+        (
+            t_str.series_uncached_input,
+            t.input_tokens,
+            HEX_SERIES_UNCACHED,
+        ),
+        (t_str.series_output, t.output_tokens, HEX_SERIES_OUTPUT),
+        (t_str.series_thinking, t.thought_tokens, HEX_SERIES_THINKING),
     ] {
         ui.horizontal(|ui| {
             let (dot, _) = ui.allocate_exact_size(Vec2::new(7.0, 7.0), Sense::hover());

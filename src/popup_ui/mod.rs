@@ -11,7 +11,8 @@ use crate::analytics::TodaySummary;
 use crate::dashboard_ui::widgets::{format_tokens_compact, format_usd};
 use crate::providers::UsageSnapshot;
 use crate::theme::{
-    get_last_popup_tab, hex_for_percent, set_last_popup_tab, HEX_BG, HEX_CARD, HEX_MUTED, HEX_TEXT,
+    get_last_popup_tab, hex_for_percent, set_last_popup_tab, HEX_BG, HEX_CARD, HEX_MUTED,
+    HEX_ORANGE, HEX_TEXT,
 };
 
 pub use helpers::{get_work_area, install_thai_fonts};
@@ -384,6 +385,21 @@ impl PopupState {
                                     }
                                 });
                             });
+
+                            if let Some(s) = today_summary {
+                                if s.bloated_chats_today > 0 {
+                                    ui.add_space(4.0);
+                                    let warn_text = format!(
+                                        "พบ {} แชทวันนี้ใช้ Token บวมผิดปกติ — กด Dashboard เพื่อดู",
+                                        s.bloated_chats_today
+                                    );
+                                    ui.label(
+                                        RichText::new(warn_text)
+                                            .font(regular_font(10.5))
+                                            .color(parse_hex_color(HEX_ORANGE)),
+                                    );
+                                }
+                            }
                         });
                 }
 

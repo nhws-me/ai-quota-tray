@@ -7,6 +7,7 @@ use crate::analytics::proto::display_model_name;
 use crate::analytics::{AnalyticsFilter, AnalyticsReport, TimeRange};
 use crate::theme::{HEX_BG, HEX_BORDER, HEX_CARD, HEX_MUTED, HEX_ORANGE, HEX_TEXT};
 
+use super::i18n::{strings, DashboardLang};
 use super::DashboardAction;
 
 // Chart & dashboard accent tokens (aligned with dark surface in theme.rs)
@@ -133,15 +134,17 @@ fn action_button<'a>(text: &'a str, fg: Color32, bg: Color32, border: Color32) -
         .min_size(Vec2::new(0.0, 28.0))
 }
 
-/// Top Header Bar: Title + Privacy toggle + Refresh + Export CSV.
+/// Top Header Bar: Title + TH|EN toggle + Privacy toggle + Refresh + Export CSV.
 pub(crate) fn render_header_bar(
     ui: &mut Ui,
+    lang: &mut DashboardLang,
     privacy_mode: &mut bool,
     is_loading: bool,
     last_updated: Option<&str>,
     export_status: Option<&str>,
 ) -> DashboardAction {
     let mut action = DashboardAction::None;
+    let t = strings(*lang);
     let text = hex_color(HEX_TEXT);
     let muted = hex_color(HEX_MUTED);
     let card_elev = hex_color(HEX_CARD_ELEVATED);
@@ -149,20 +152,15 @@ pub(crate) fn render_header_bar(
 
     ui.horizontal(|ui| {
         ui.vertical(|ui| {
-            ui.label(
-                RichText::new("Token Usage Dashboard")
-                    .size(19.0)
-                    .strong()
-                    .color(text),
-            );
+            ui.label(RichText::new(t.app_title).size(19.0).strong().color(text));
             let subtitle = if is_loading {
-                "Scanning local Antigravity logs...".to_string()
+                t.subtitle_scanning.to_string()
             } else if let Some(msg) = export_status {
                 msg.to_string()
             } else if let Some(ts) = last_updated {
-                format!("Local read-only analytics · Updated {ts}")
+                format!("{} {ts}", t.subtitle_updated_prefix)
             } else {
-                "Local read-only Antigravity token & cache analytics".to_string()
+                t.subtitle_default.to_string()
             };
             ui.label(RichText::new(subtitle).size(11.5).color(muted));
         });
@@ -171,13 +169,17 @@ pub(crate) fn render_header_bar(
             ui.spacing_mut().item_spacing.x = 8.0;
 
             if ui
-                .add(action_button("Export CSV", text, card_elev, border))
+                .add(action_button(t.btn_export_csv, text, card_elev, border))
                 .clicked()
             {
                 action = DashboardAction::ExportCsv;
             }
 
-            let refresh_label = if is_loading { "Refreshing..." } else { "Refresh" };
+            let refresh_label = if is_loading {
+                t.btn_refreshing
+            } else {
+                t.btn_refresh
+            };
             if ui
                 .add_enabled(
                     !is_loading,
@@ -190,13 +192,13 @@ pub(crate) fn render_header_bar(
 
             let (priv_label, priv_fg, priv_bg, priv_border) = if *privacy_mode {
                 (
-                    "Privacy: ON",
+                    t.btn_privacy_on,
                     hex_color(HEX_ORANGE),
                     hex_color(HEX_PRIVACY_ON_BG),
                     hex_color(HEX_PRIVACY_ON_BORDER),
                 )
             } else {
-                ("Privacy: OFF", muted, hex_color(HEX_CARD), border)
+                (t.btn_privacy_off, muted, hex_color(HEX_CARD), border)
             };
             if ui
                 .add(action_button(priv_label, priv_fg, priv_bg, priv_border))
@@ -204,10 +206,47 @@ pub(crate) fn render_header_bar(
             {
                 *privacy_mode = !*privacy_mode;
             }
+
+            render_lang_toggle(ui, lang);
         });
     });
 
     action
+}
+
+fn render_lang_toggle(ui: &mut Ui, lang: &mut DashboardLang) {
+    let border = hex_color(HEX_BORDER);
+    Frame::NONE
+        .fill(hex_color(HEX_CARD))
+        .stroke(Stroke::new(1.0_f32, border))
+        .corner_radius(CornerRadius::same(7))
+        .inner_margin(Margin::same(2))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                for (opt, label) in [(DashboardLang::Th, "TH"), (DashboardLang::En, "EN")] {
+                    let active = *lang == opt;
+                    let fg = if active {
+                        hex_color(HEX_TEXT)
+                    } else {
+                        hex_color(HEX_MUTED)
+                    };
+                    let mut rt = RichText::new(label).size(11.5).color(fg);
+                    if active {
+                        rt = rt.strong();
+                    }
+                    let btn = egui::Button::new(rt)
+                        .fill(if active { border } else { Color32::TRANSPARENT })
+                        .stroke(Stroke::NONE)
+                        .corner_radius(CornerRadius::same(5))
+                        .min_size(Vec2::new(30.0, 22.0));
+                    if ui.add(btn).clicked() && !active {
+                        *lang = opt;
+                        opt.save();
+                    }
+                }
+            });
+        });
 }
 
 /// Filter Bar: Time range pills (All Time | Last 30d | Last 7d | Today) + Project & Model dropdowns.
@@ -216,8 +255,10 @@ pub(crate) fn render_filter_bar(
     filter: &mut AnalyticsFilter,
     report: &AnalyticsReport,
     privacy_mode: bool,
+    lang: DashboardLang,
 ) -> bool {
     let mut changed = false;
+    let t = strings(lang);
     let muted = hex_color(HEX_MUTED);
     let bg_seg = hex_color(HEX_CARD);
     let border = hex_color(HEX_BORDER);
@@ -234,10 +275,10 @@ pub(crate) fn render_filter_bar(
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let ranges = [
-                        (TimeRange::AllTime, "All Time"),
-                        (TimeRange::Last30Days, "Last 30d"),
-                        (TimeRange::Last7Days, "Last 7d"),
-                        (TimeRange::Today, "Today"),
+                        (TimeRange::AllTime, t.range_all_time),
+                        (TimeRange::Last30Days, t.range_30d),
+                        (TimeRange::Last7Days, t.range_7d),
+                        (TimeRange::Today, t.range_today),
                     ];
                     for (range, label) in ranges {
                         let active = filter.range == range;
@@ -249,9 +290,9 @@ pub(crate) fn render_filter_bar(
                 });
             });
 
-        ui.label(RichText::new("Project").size(12.0).color(muted));
+        ui.label(RichText::new(t.label_project).size(12.0).color(muted));
         let selected_proj_label = match &filter.project {
-            None => "All Projects".to_string(),
+            None => t.all_projects.to_string(),
             Some(p) => {
                 let idx = report
                     .available_projects
@@ -266,7 +307,7 @@ pub(crate) fn render_filter_bar(
             .selected_text(selected_proj_label)
             .show_ui(ui, |ui| {
                 if ui
-                    .selectable_label(filter.project.is_none(), "All Projects")
+                    .selectable_label(filter.project.is_none(), t.all_projects)
                     .clicked()
                     && filter.project.is_some()
                 {
@@ -283,9 +324,9 @@ pub(crate) fn render_filter_bar(
                 }
             });
 
-        ui.label(RichText::new("Model").size(12.0).color(muted));
+        ui.label(RichText::new(t.label_model).size(12.0).color(muted));
         let selected_model_label = match &filter.model {
-            None => "All Models".to_string(),
+            None => t.all_models.to_string(),
             Some(m) => display_model_name(m),
         };
         ComboBox::from_id_salt("dashboard_model_filter")
@@ -293,7 +334,7 @@ pub(crate) fn render_filter_bar(
             .selected_text(selected_model_label)
             .show_ui(ui, |ui| {
                 if ui
-                    .selectable_label(filter.model.is_none(), "All Models")
+                    .selectable_label(filter.model.is_none(), t.all_models)
                     .clicked()
                     && filter.model.is_some()
                 {
@@ -313,7 +354,7 @@ pub(crate) fn render_filter_bar(
         let is_default = filter.range == TimeRange::AllTime
             && filter.project.is_none()
             && filter.model.is_none();
-        if !is_default && ui.add(pill_button("Reset", false)).clicked() {
+        if !is_default && ui.add(pill_button(t.btn_reset, false)).clicked() {
             *filter = AnalyticsFilter::default();
             changed = true;
         }

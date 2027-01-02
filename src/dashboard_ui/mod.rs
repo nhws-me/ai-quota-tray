@@ -1,8 +1,10 @@
 //! Token Usage Dashboard window (`egui`) — dark theme matching `src/theme.rs`,
-//! English-only copy, interactive filters, 6 KPI cards, and custom charts.
+//! TH/EN i18n, Actionable Insights, interactive filters, 6 KPI cards, and custom charts.
 
 pub mod charts;
 pub mod export;
+pub mod i18n;
+pub mod insights_card;
 pub mod kpi;
 pub mod ring;
 pub mod tables;
@@ -15,6 +17,8 @@ use crate::theme::HEX_BG;
 
 use charts::render_usage_timeline_card;
 use export::{export_report_csv_to_downloads, format_export_success, render_disclaimer_footer};
+use i18n::{strings, DashboardLang};
+use insights_card::render_insights_card;
 use kpi::render_kpi_section;
 use ring::render_token_composition_card;
 use tables::{render_breakdown_section, render_conversations_explorer, ConversationSort};
@@ -44,6 +48,7 @@ pub enum TimelineGranularity {
 pub struct DashboardState {
     pub filter: AnalyticsFilter,
     pub granularity: TimelineGranularity,
+    pub lang: DashboardLang,
     pub privacy_mode: bool,
     pub search_query: String,
     pub sort_by: ConversationSort,
@@ -57,6 +62,7 @@ impl Default for DashboardState {
         Self {
             filter: AnalyticsFilter::default(),
             granularity: TimelineGranularity::Daily,
+            lang: DashboardLang::load_saved(),
             privacy_mode: false,
             search_query: String::new(),
             sort_by: ConversationSort::Tokens,
@@ -96,22 +102,26 @@ impl DashboardState {
     ) -> DashboardAction {
         let mut action = render_header_bar(
             ui,
+            &mut self.lang,
             &mut self.privacy_mode,
             self.is_loading,
             self.last_updated.as_deref(),
             self.export_status.as_deref(),
         );
 
+        let t = strings(self.lang);
         if action == DashboardAction::ExportCsv {
             match export_report_csv_to_downloads(report, self.privacy_mode) {
-                Ok(path) => self.export_status = Some(format_export_success(&path)),
-                Err(err) => self.export_status = Some(format!("Export failed: {err}")),
+                Ok(path) => self.export_status = Some(format_export_success(&path, self.lang)),
+                Err(err) => {
+                    self.export_status = Some(format!("{} {err}", t.export_failed_prefix))
+                }
             }
         }
 
         ui.add_space(12.0);
         let filter_changed =
-            render_filter_bar(ui, &mut self.filter, report, self.privacy_mode);
+            render_filter_bar(ui, &mut self.filter, report, self.privacy_mode, self.lang);
         if filter_changed && action == DashboardAction::None {
             action = DashboardAction::FilterChanged;
         }
@@ -121,7 +131,15 @@ impl DashboardState {
         ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                render_kpi_section(ui, &report.totals, report.conversations.len());
+                if let Some(jump_query) =
+                    render_insights_card(ui, report, self.lang, self.privacy_mode)
+                {
+                    self.search_query = jump_query;
+                }
+
+                ui.add_space(12.0);
+
+                render_kpi_section(ui, &report.totals, report.conversations.len(), self.lang);
 
                 ui.add_space(14.0);
 
@@ -137,27 +155,37 @@ impl DashboardState {
                             Vec2::new(left_w, 0.0),
                             Layout::top_down(Align::LEFT),
                             |ui| {
-                                render_usage_timeline_card(ui, report, &mut self.granularity);
+                                render_usage_timeline_card(
+                                    ui,
+                                    report,
+                                    &mut self.granularity,
+                                    self.lang,
+                                );
                             },
                         );
                         ui.allocate_ui_with_layout(
                             Vec2::new(right_w, 0.0),
                             Layout::top_down(Align::LEFT),
                             |ui| {
-                                render_token_composition_card(ui, &report.totals);
+                                render_token_composition_card(ui, &report.totals, self.lang);
                             },
                         );
                     });
                 } else {
-                    render_usage_timeline_card(ui, report, &mut self.granularity);
+                    render_usage_timeline_card(ui, report, &mut self.granularity, self.lang);
                     ui.add_space(gap);
-                    render_token_composition_card(ui, &report.totals);
+                    render_token_composition_card(ui, &report.totals, self.lang);
                 }
 
                 ui.add_space(14.0);
 
-                if render_breakdown_section(ui, report, &mut self.filter, self.privacy_mode)
-                    && action == DashboardAction::None
+                if render_breakdown_section(
+                    ui,
+                    report,
+                    &mut self.filter,
+                    self.privacy_mode,
+                    self.lang,
+                ) && action == DashboardAction::None
                 {
                     action = DashboardAction::FilterChanged;
                 }
@@ -170,10 +198,11 @@ impl DashboardState {
                     &mut self.search_query,
                     &mut self.sort_by,
                     self.privacy_mode,
+                    self.lang,
                 );
 
                 ui.add_space(10.0);
-                render_disclaimer_footer(ui);
+                render_disclaimer_footer(ui, self.lang);
                 ui.add_space(8.0);
             });
 

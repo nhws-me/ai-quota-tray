@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 
+use super::insights::{compute_insights, count_bloated_today, BloatReason};
 use super::pricing::calculate_step_cost;
 use super::proto::{
     display_model_name, normalize_model_alias, parse_parent_reference, parse_step_metadata,
@@ -12,7 +13,10 @@ use super::proto::{
 };
 use super::readers::parse_workspace_uris;
 use super::scanner::{AnalyticsScanner, ConversationMeta, UsageEvent};
-use super::{AnalyticsDataset, AnalyticsFilter, TimeRange, SECONDS_PER_DAY};
+use super::{
+    AnalyticsDataset, AnalyticsFilter, BreakdownRow, ConversationSummaryRow, TimeRange,
+    TokenTotals, SECONDS_PER_DAY,
+};
 
 fn push_varint(out: &mut Vec<u8>, mut val: u64) {
     loop {
@@ -350,4 +354,111 @@ fn parses_workspace_uris_and_builds_filtered_reports() {
     );
     assert_eq!(by_proj.totals.request_count, 1);
     assert_eq!(by_proj.by_model[0].key, "gemini-helium-medium");
+}
+
+#[test]
+fn insights_detects_bloated_chats_low_cache_and_top_spend() {
+    let conv_row = |id: &str, title: &str, input: u64, cache_read: u64, reqs: u64, cost: f64| {
+        ConversationSummaryRow {
+            conversation_id: id.to_string(),
+            title: title.to_string(),
+            project: "proj-a".to_string(),
+            primary_model: "Gemini Neon (Medium)".to_string(),
+            last_activity_secs: 1_798_820_763,
+            totals: TokenTotals {
+                input_tokens: input,
+                output_tokens: 1_000,
+                cache_read_tokens: cache_read,
+                cache_write_tokens: 0,
+                thought_tokens: 0,
+                request_count: reqs,
+                estimated_cost_usd: cost,
+                cache_savings_usd: 0.0,
+            },
+        }
+    };
+
+    let convs = vec![
+        conv_row("c1", "Normal A", 10_000, 10_000, 5, 0.10),
+        conv_row("c2", "Normal B", 10_000, 10_000, 5, 0.10),
+        conv_row("c3", "Normal C", 10_000, 10_000, 5, 0.10),
+        // Total = 201k vs avg ~65.5k (>= 2.5x) and 45 requests (>= 40) -> Both
+        conv_row("c-huge", "Huge Debug Session", 100_000, 100_000, 45, 0.70),
+    ];
+
+    let totals = TokenTotals {
+        input_tokens: 200_000,
+        output_tokens: 4_000,
+        cache_read_tokens: 50_000, // 20% cache hit (< 60%)
+        cache_write_tokens: 0,
+        thought_tokens: 0,
+        request_count: 60,
+        estimated_cost_usd: 1.00,
+        cache_savings_usd: 0.05,
+    };
+
+    let by_model = vec![
+        BreakdownRow {
+            key: "gemini-4-neon-medium".to_string(),
+            label: "Gemini Neon (Medium)".to_string(),
+            totals: TokenTotals {
+                input_tokens: 200_000,
+                cache_read_tokens: 50_000,
+                estimated_cost_usd: 0.80,
+                ..Default::default()
+            },
+            conversation_count: 3,
+        },
+        BreakdownRow {
+            key: "gemini-helium-medium".to_string(),
+            label: "Gemini Helium (Medium)".to_string(),
+            totals: TokenTotals {
+                estimated_cost_usd: 0.20,
+                ..Default::default()
+            },
+            conversation_count: 1,
+        },
+    ];
+
+    let by_project = vec![
+        BreakdownRow {
+            key: "ai-quota-tray".to_string(),
+            label: "ai-quota-tray".to_string(),
+            totals: TokenTotals {
+                estimated_cost_usd: 0.65,
+                ..Default::default()
+            },
+            conversation_count: 3,
+        },
+        BreakdownRow {
+            key: "other".to_string(),
+            label: "other".to_string(),
+            totals: TokenTotals {
+                estimated_cost_usd: 0.35,
+                ..Default::default()
+            },
+            conversation_count: 1,
+        },
+    ];
+
+    let ins = compute_insights(&totals, &convs, &by_model, &by_project);
+    assert_eq!(ins.bloated_count, 1);
+    assert_eq!(ins.bloated_conversations[0].conversation_id, "c-huge");
+    assert_eq!(ins.bloated_conversations[0].title, "Huge Debug Session");
+    assert_eq!(ins.bloated_conversations[0].reason, BloatReason::Both);
+
+    let cache = ins.low_cache_hit.expect("should flag low cache hit");
+    assert!((cache.cache_hit_pct - 20.0).abs() < 1e-6);
+    assert!(cache.missed_savings_usd > 0.0);
+
+    let top_m = ins.top_model.expect("should have top model");
+    assert_eq!(top_m.key, "gemini-4-neon-medium");
+    assert!((top_m.share_pct - 80.0).abs() < 1e-6);
+
+    let top_p = ins.top_project.expect("should have top project");
+    assert_eq!(top_p.key, "ai-quota-tray");
+    assert!((top_p.share_pct - 65.0).abs() < 1e-6);
+
+    assert_eq!(count_bloated_today(&convs, ins.avg_conversation_tokens), 1);
+    assert_eq!(count_bloated_today(&convs[..2], 20_000), 0);
 }

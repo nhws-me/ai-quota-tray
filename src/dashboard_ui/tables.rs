@@ -10,6 +10,7 @@ use crate::analytics::{AnalyticsFilter, AnalyticsReport, BreakdownRow, Conversat
 use crate::theme::{HEX_BAR_BG, HEX_BORDER, HEX_MUTED, HEX_ORANGE, HEX_TEXT, HEX_YELLOW};
 
 use super::export::{chat_display_label, format_local_datetime, project_display_label};
+use super::i18n::{strings, DashboardLang};
 use super::widgets::{
     card_frame, format_pct, format_tokens_compact, format_usd, hex_color, HEX_CARD_ELEVATED,
     HEX_SERIES_CACHE, HEX_SERIES_UNCACHED,
@@ -24,11 +25,12 @@ pub enum ConversationSort {
 }
 
 impl ConversationSort {
-    pub fn label(self) -> &'static str {
+    pub fn label(self, lang: DashboardLang) -> &'static str {
+        let t = strings(lang);
         match self {
-            Self::Tokens => "Tokens",
-            Self::Cost => "Est. $",
-            Self::Date => "Date",
+            Self::Tokens => t.sort_tokens,
+            Self::Cost => t.sort_cost,
+            Self::Date => t.sort_date,
         }
     }
 }
@@ -40,6 +42,7 @@ pub(crate) fn render_breakdown_section(
     report: &AnalyticsReport,
     filter: &mut AnalyticsFilter,
     privacy_mode: bool,
+    lang: DashboardLang,
 ) -> bool {
     let gap = 12.0;
     let avail_w = ui.available_width();
@@ -53,21 +56,22 @@ pub(crate) fn render_breakdown_section(
                 Vec2::new(col_w, 0.0),
                 Layout::top_down(Align::LEFT),
                 |ui| {
-                    filter_changed |= render_project_breakdown_card(ui, report, filter, privacy_mode);
+                    filter_changed |=
+                        render_project_breakdown_card(ui, report, filter, privacy_mode, lang);
                 },
             );
             ui.allocate_ui_with_layout(
                 Vec2::new(avail_w - gap - col_w, 0.0),
                 Layout::top_down(Align::LEFT),
                 |ui| {
-                    render_model_breakdown_card(ui, report);
+                    render_model_breakdown_card(ui, report, lang);
                 },
             );
         });
     } else {
-        filter_changed |= render_project_breakdown_card(ui, report, filter, privacy_mode);
+        filter_changed |= render_project_breakdown_card(ui, report, filter, privacy_mode, lang);
         ui.add_space(gap);
-        render_model_breakdown_card(ui, report);
+        render_model_breakdown_card(ui, report, lang);
     }
 
     filter_changed
@@ -78,7 +82,9 @@ fn render_project_breakdown_card(
     report: &AnalyticsReport,
     filter: &mut AnalyticsFilter,
     privacy_mode: bool,
+    lang: DashboardLang,
 ) -> bool {
+    let t = strings(lang);
     let mut changed = false;
     let rows = &report.by_project;
     let max_tokens = rows.iter().map(|r| r.totals.total_tokens()).max().unwrap_or(1).max(1);
@@ -86,23 +92,45 @@ fn render_project_breakdown_card(
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Usage by Project").size(13.5).strong().color(hex_color(HEX_TEXT)));
+            ui.label(
+                RichText::new(t.by_project_title)
+                    .size(13.5)
+                    .strong()
+                    .color(hex_color(HEX_TEXT)),
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let hint = if filter.project.is_some() { "Click active to clear" } else { "Click row to filter" };
+                let hint = if filter.project.is_some() {
+                    t.by_project_hint_clear
+                } else {
+                    t.by_project_hint_filter
+                };
                 ui.label(RichText::new(hint).size(11.0).color(hex_color(HEX_MUTED)));
             });
         });
         ui.add_space(8.0);
 
         if rows.is_empty() {
-            ui.label(RichText::new("No project usage in this range.").size(12.0).color(hex_color(HEX_MUTED)));
+            ui.label(
+                RichText::new(t.by_project_empty)
+                    .size(12.0)
+                    .color(hex_color(HEX_MUTED)),
+            );
             return;
         }
 
         for row in rows.iter().take(8) {
             let label = project_display_label(&row.key, report, privacy_mode);
             let is_selected = filter.project.as_deref() == Some(row.key.as_str());
-            if render_ranked_bar_row(ui, &label, row, max_tokens, hex_color(HEX_SERIES_UNCACHED), is_selected, true) {
+            if render_ranked_bar_row(
+                ui,
+                &label,
+                row,
+                max_tokens,
+                hex_color(HEX_SERIES_UNCACHED),
+                is_selected,
+                true,
+                t.cache_short,
+            ) {
                 filter.project = if is_selected { None } else { Some(row.key.clone()) };
                 changed = true;
             }
@@ -113,32 +141,56 @@ fn render_project_breakdown_card(
     changed
 }
 
-fn render_model_breakdown_card(ui: &mut Ui, report: &AnalyticsReport) {
+fn render_model_breakdown_card(ui: &mut Ui, report: &AnalyticsReport, lang: DashboardLang) {
+    let t = strings(lang);
     let rows = &report.by_model;
     let max_tokens = rows.iter().map(|r| r.totals.total_tokens()).max().unwrap_or(1).max(1);
 
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Usage by Model").size(13.5).strong().color(hex_color(HEX_TEXT)));
+            ui.label(
+                RichText::new(t.by_model_title)
+                    .size(13.5)
+                    .strong()
+                    .color(hex_color(HEX_TEXT)),
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new(format!("{} models", rows.len())).size(11.0).color(hex_color(HEX_MUTED)));
+                ui.label(
+                    RichText::new(format!("{} {}", rows.len(), t.models_count_unit))
+                        .size(11.0)
+                        .color(hex_color(HEX_MUTED)),
+                );
             });
         });
         ui.add_space(8.0);
 
         if rows.is_empty() {
-            ui.label(RichText::new("No model usage in this range.").size(12.0).color(hex_color(HEX_MUTED)));
+            ui.label(
+                RichText::new(t.by_model_empty)
+                    .size(12.0)
+                    .color(hex_color(HEX_MUTED)),
+            );
             return;
         }
 
         for row in rows.iter().take(8) {
-            let _ = render_ranked_bar_row(ui, &row.label, row, max_tokens, hex_color(HEX_SERIES_CACHE), false, false);
+            let _ = render_ranked_bar_row(
+                ui,
+                &row.label,
+                row,
+                max_tokens,
+                hex_color(HEX_SERIES_CACHE),
+                false,
+                false,
+                t.cache_short,
+            );
             ui.add_space(5.0);
         }
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_ranked_bar_row(
     ui: &mut Ui,
     display_label: &str,
@@ -147,6 +199,7 @@ fn render_ranked_bar_row(
     bar_color: Color32,
     selected: bool,
     clickable: bool,
+    cache_label: &str,
 ) -> bool {
     let text = hex_color(HEX_TEXT);
     let muted = hex_color(HEX_MUTED);
@@ -187,9 +240,12 @@ fn render_ranked_bar_row(
                             .color(hex_color(HEX_YELLOW)),
                     );
                     ui.label(
-                        RichText::new(format!("Cache {}", format_pct(row.totals.cache_hit_ratio())))
-                            .size(11.0)
-                            .color(muted),
+                        RichText::new(format!(
+                            "{cache_label} {}",
+                            format_pct(row.totals.cache_hit_ratio())
+                        ))
+                        .size(11.0)
+                        .color(muted),
                     );
                     ui.label(
                         RichText::new(format_tokens_compact(total))
@@ -276,7 +332,9 @@ pub(crate) fn render_conversations_explorer(
     search_query: &mut String,
     sort_by: &mut ConversationSort,
     privacy_mode: bool,
+    lang: DashboardLang,
 ) {
+    let t = strings(lang);
     let text = hex_color(HEX_TEXT);
     let muted = hex_color(HEX_MUTED);
     let rows = filter_and_sort_conversations(report, search_query, *sort_by, privacy_mode);
@@ -285,13 +343,13 @@ pub(crate) fn render_conversations_explorer(
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.label(
-                RichText::new("Conversations Explorer")
+                RichText::new(t.explorer_title)
                     .size(13.5)
                     .strong()
                     .color(text),
             );
             ui.label(
-                RichText::new(format!("({} shown)", rows.len()))
+                RichText::new(format!("({} {})", rows.len(), t.explorer_shown_suffix))
                     .size(11.5)
                     .color(muted),
             );
@@ -301,20 +359,20 @@ pub(crate) fn render_conversations_explorer(
 
                 ComboBox::from_id_salt("conversations_sort_select")
                     .width(96.0)
-                    .selected_text(sort_by.label())
+                    .selected_text(sort_by.label(lang))
                     .show_ui(ui, |ui| {
                         for opt in [
                             ConversationSort::Tokens,
                             ConversationSort::Cost,
                             ConversationSort::Date,
                         ] {
-                            ui.selectable_value(sort_by, opt, opt.label());
+                            ui.selectable_value(sort_by, opt, opt.label(lang));
                         }
                     });
-                ui.label(RichText::new("Sort").size(11.5).color(muted));
+                ui.label(RichText::new(t.explorer_sort).size(11.5).color(muted));
 
                 let search_edit = TextEdit::singleline(search_query)
-                    .hint_text("Search chat, project, model...")
+                    .hint_text(t.search_hint)
                     .desired_width(210.0);
                 ui.add(search_edit);
             });
@@ -323,11 +381,7 @@ pub(crate) fn render_conversations_explorer(
         ui.add_space(10.0);
 
         if rows.is_empty() {
-            ui.label(
-                RichText::new("No conversations match the current filter.")
-                    .size(12.0)
-                    .color(muted),
-            );
+            ui.label(RichText::new(t.explorer_empty).size(12.0).color(muted));
             return;
         }
 
@@ -336,7 +390,14 @@ pub(crate) fn render_conversations_explorer(
             .spacing([12.0, 6.0])
             .striped(true)
             .show(ui, |ui| {
-                for header in ["Conversation", "Project", "Model", "Tokens", "Cache%", "Est. $"] {
+                for header in [
+                    t.col_conversation,
+                    t.col_project,
+                    t.col_model,
+                    t.col_tokens,
+                    t.col_cache_pct,
+                    t.col_est_cost,
+                ] {
                     ui.label(RichText::new(header).size(11.5).strong().color(muted));
                 }
                 ui.end_row();
@@ -351,7 +412,7 @@ pub(crate) fn render_conversations_explorer(
                             .size(12.0)
                             .color(text),
                     )
-                    .on_hover_text(format!("{chat_label}\nLast active: {date_tip}"));
+                    .on_hover_text(format!("{chat_label}\n{} {date_tip}", t.hover_last_active));
 
                     ui.label(
                         RichText::new(truncate_label(&proj_label, 20))
@@ -387,8 +448,10 @@ pub(crate) fn render_conversations_explorer(
             ui.add_space(6.0);
             ui.label(
                 RichText::new(format!(
-                    "Showing top 60 of {} conversations. Use Search or Export CSV for all rows.",
-                    rows.len()
+                    "{} {} {}",
+                    t.explorer_limit_prefix,
+                    rows.len(),
+                    t.explorer_limit_middle
                 ))
                 .size(11.0)
                 .color(muted),

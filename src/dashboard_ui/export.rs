@@ -9,6 +9,7 @@ use egui::{RichText, Ui};
 use crate::analytics::{AnalyticsReport, ConversationSummaryRow};
 use crate::theme::HEX_MUTED;
 
+use super::i18n::{strings, DashboardLang};
 use super::widgets::{hex_color, mask_if_private};
 
 /// Disclaimer shown at the bottom of the Dashboard noting pricing is an estimate.
@@ -156,15 +157,15 @@ pub fn export_report_csv_to_downloads(
 }
 
 /// Short user-facing status message after saving a CSV.
-pub fn format_export_success(path: &Path) -> String {
-    format!("Saved CSV to {}", path.display())
+pub fn format_export_success(path: &Path, lang: DashboardLang) -> String {
+    format!("{} {}", strings(lang).export_saved_prefix, path.display())
 }
 
 /// Render the subtle API-equivalent pricing disclaimer at the bottom of the Dashboard.
-pub(crate) fn render_disclaimer_footer(ui: &mut Ui) {
+pub(crate) fn render_disclaimer_footer(ui: &mut Ui, lang: DashboardLang) {
     ui.horizontal_wrapped(|ui| {
         ui.label(
-            RichText::new(API_PRICING_DISCLAIMER)
+            RichText::new(strings(lang).disclaimer)
                 .size(11.0)
                 .color(hex_color(HEX_MUTED)),
         );

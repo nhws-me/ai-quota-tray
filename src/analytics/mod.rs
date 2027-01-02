@@ -1,6 +1,7 @@
 //! Analytics aggregation, filtering, and summary structures for the Token Dashboard
 //! and the Popup one-line summary bar.
 
+pub mod insights;
 pub mod pricing;
 pub mod proto;
 pub mod readers;
@@ -13,6 +14,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, Local, TimeZone};
 
+use insights::{compute_insights, count_bloated_today, AnalyticsInsights};
 use pricing::calculate_step_cost;
 use proto::display_model_name;
 use scanner::{ConversationMeta, ScanResult, UsageEvent};
@@ -107,6 +109,7 @@ pub struct TodaySummary {
     pub cache_savings_usd: f64,
     pub cache_hit_pct: f64,
     pub request_count: u64,
+    pub bloated_chats_today: usize,
 }
 
 /// Daily or monthly time-series bucket.
@@ -148,6 +151,7 @@ pub struct AnalyticsReport {
     pub conversations: Vec<ConversationSummaryRow>,
     pub available_projects: Vec<String>,
     pub available_models: Vec<String>,
+    pub insights: AnalyticsInsights,
 }
 
 /// In-memory dataset produced by `AnalyticsScanner::scan`.
@@ -190,17 +194,51 @@ impl AnalyticsDataset {
     pub fn today_summary(&self, now_secs: i64) -> TodaySummary {
         let start = local_start_of_day(now_secs);
         let mut totals = TokenTotals::default();
+        let mut all_conv_tokens: HashMap<&str, u64> = HashMap::new();
+        let mut today_conv_map: HashMap<&str, TokenTotals> = HashMap::new();
+
         for ev in &self.events {
+            let cid = ev.conversation_id.as_str();
+            let ev_tokens = ev
+                .input_tokens
+                .saturating_add(ev.output_tokens)
+                .saturating_add(ev.cache_read_tokens)
+                .saturating_add(ev.cache_write_tokens);
+            *all_conv_tokens.entry(cid).or_insert(0) += ev_tokens;
+
             if ev.timestamp_secs >= start {
                 totals.add_event(ev);
+                today_conv_map.entry(cid).or_default().add_event(ev);
             }
         }
+
+        let baseline_avg_tokens = if all_conv_tokens.len() >= insights::MIN_CONVERSATIONS_FOR_AVG {
+            let sum: u64 = all_conv_tokens.values().sum();
+            (sum as f64 / all_conv_tokens.len() as f64).round() as u64
+        } else {
+            0
+        };
+
+        let today_conversations: Vec<ConversationSummaryRow> = today_conv_map
+            .into_iter()
+            .map(|(cid, conv_totals)| ConversationSummaryRow {
+                conversation_id: cid.to_string(),
+                title: self.title_for(cid),
+                project: self.project_for(cid),
+                primary_model: String::new(),
+                last_activity_secs: now_secs,
+                totals: conv_totals,
+            })
+            .collect();
+        let bloated_chats_today = count_bloated_today(&today_conversations, baseline_avg_tokens);
+
         TodaySummary {
             total_tokens: totals.total_tokens(),
             estimated_cost_usd: totals.estimated_cost_usd,
             cache_savings_usd: totals.cache_savings_usd,
             cache_hit_pct: totals.cache_hit_ratio() * 100.0,
             request_count: totals.request_count,
+            bloated_chats_today,
         }
     }
 
@@ -326,6 +364,8 @@ impl AnalyticsDataset {
         let mut available_models: Vec<String> = available_models_set.into_iter().collect();
         available_models.sort();
 
+        let insights = compute_insights(&totals, &conversations, &by_model, &by_project);
+
         AnalyticsReport {
             totals,
             today: self.today_summary(now_secs),
@@ -336,6 +376,7 @@ impl AnalyticsDataset {
             conversations,
             available_projects,
             available_models,
+            insights,
         }
     }
 }

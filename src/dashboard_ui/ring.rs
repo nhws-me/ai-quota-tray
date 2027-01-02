@@ -12,6 +12,7 @@ use crate::analytics::TokenTotals;
 use crate::theme::{HEX_BAR_BG, HEX_CARD, HEX_MUTED, HEX_TEXT};
 
 use super::charts::bucket_stack_total;
+use super::i18n::{strings, DashboardLang};
 use super::widgets::{
     card_frame, format_pct, format_tokens_compact, hex_color, HEX_SERIES_CACHE, HEX_SERIES_OUTPUT,
     HEX_SERIES_THINKING, HEX_SERIES_UNCACHED,
@@ -58,35 +59,60 @@ pub(crate) fn arc_points(
 }
 
 /// Render the Token Composition card: Orbital Cache-Hit Ring + 4-way proportion bars.
-pub(crate) fn render_token_composition_card(ui: &mut Ui, totals: &TokenTotals) {
+pub(crate) fn render_token_composition_card(
+    ui: &mut Ui,
+    totals: &TokenTotals,
+    lang: DashboardLang,
+) {
+    let t = strings(lang);
     let text = hex_color(HEX_TEXT);
     let muted = hex_color(HEX_MUTED);
 
     card_frame().show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(
-            RichText::new("Token Composition")
+            RichText::new(t.composition_title)
                 .size(14.5)
                 .strong()
                 .color(text),
         );
         ui.label(
-            RichText::new("Orbital Cache-Hit Ring & token share")
+            RichText::new(t.composition_subtitle)
                 .size(11.0)
                 .color(muted),
         );
         ui.add_space(8.0);
 
         let shares = composition_shares(totals);
-        draw_orbital_cache_ring(ui, totals.cache_hit_ratio(), shares);
+        draw_orbital_cache_ring(ui, totals.cache_hit_ratio(), shares, t.ring_center_label);
 
         ui.add_space(10.0);
 
         let rows = [
-            ("Cache Read", totals.cache_read_tokens, shares[0], HEX_SERIES_CACHE),
-            ("Uncached Input", totals.input_tokens, shares[1], HEX_SERIES_UNCACHED),
-            ("Output", totals.output_tokens, shares[2], HEX_SERIES_OUTPUT),
-            ("Thinking", totals.thought_tokens, shares[3], HEX_SERIES_THINKING),
+            (
+                t.series_cache_read,
+                totals.cache_read_tokens,
+                shares[0],
+                HEX_SERIES_CACHE,
+            ),
+            (
+                t.series_uncached_input,
+                totals.input_tokens,
+                shares[1],
+                HEX_SERIES_UNCACHED,
+            ),
+            (
+                t.series_output,
+                totals.output_tokens,
+                shares[2],
+                HEX_SERIES_OUTPUT,
+            ),
+            (
+                t.series_thinking,
+                totals.thought_tokens,
+                shares[3],
+                HEX_SERIES_THINKING,
+            ),
         ];
 
         for (label, count, share, hex) in rows {
@@ -96,7 +122,12 @@ pub(crate) fn render_token_composition_card(ui: &mut Ui, totals: &TokenTotals) {
     });
 }
 
-fn draw_orbital_cache_ring(ui: &mut Ui, cache_hit_ratio: f64, shares: [f64; 4]) {
+fn draw_orbital_cache_ring(
+    ui: &mut Ui,
+    cache_hit_ratio: f64,
+    shares: [f64; 4],
+    center_label: &str,
+) {
     let avail_w = ui.available_width().max(RING_CANVAS_SIZE);
     let (rect, _) =
         ui.allocate_exact_size(Vec2::new(avail_w, RING_CANVAS_SIZE), Sense::hover());
@@ -171,7 +202,7 @@ fn draw_orbital_cache_ring(ui: &mut Ui, cache_hit_ratio: f64, shares: [f64; 4]) 
     painter.text(
         Pos2::new(center.x, center.y + 13.0),
         Align2::CENTER_CENTER,
-        "CACHE HIT",
+        center_label,
         FontId::proportional(9.5),
         hex_color(HEX_MUTED),
     );

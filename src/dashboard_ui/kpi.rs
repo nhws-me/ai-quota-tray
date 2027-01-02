@@ -5,6 +5,7 @@ use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText, 
 use crate::analytics::TokenTotals;
 use crate::theme::{HEX_BAR_BG, HEX_GREEN, HEX_MUTED, HEX_TEXT, HEX_YELLOW};
 
+use super::i18n::{strings, DashboardLang};
 use super::widgets::{
     card_frame, format_int_commas, format_pct, format_tokens_compact, format_usd, hex_color,
     HEX_SAVINGS_BG, HEX_SAVINGS_BORDER, HEX_SERIES_CACHE, HEX_SERIES_OUTPUT, HEX_SERIES_THINKING,
@@ -12,7 +13,13 @@ use super::widgets::{
 };
 
 /// Render the 6 KPI Cards in a 3x2 grid + the "Saved by Prompt Caching" strip.
-pub(crate) fn render_kpi_section(ui: &mut Ui, totals: &TokenTotals, conversation_count: usize) {
+pub(crate) fn render_kpi_section(
+    ui: &mut Ui,
+    totals: &TokenTotals,
+    conversation_count: usize,
+    lang: DashboardLang,
+) {
+    let t = strings(lang);
     let total_tokens = totals.total_tokens();
     let total_f = total_tokens.max(1) as f64;
     let out_plus_think = totals.output_tokens.saturating_add(totals.thought_tokens);
@@ -24,50 +31,69 @@ pub(crate) fn render_kpi_section(ui: &mut Ui, totals: &TokenTotals, conversation
 
     let cards = [
         (
-            "Total Tokens",
+            t.kpi_total_tokens,
             format_tokens_compact(total_tokens),
             format!(
-                "{} conversations · {} exact",
+                "{} {} · {} {}",
                 format_int_commas(conversation_count as u64),
-                format_int_commas(total_tokens)
+                t.kpi_conversations_word,
+                format_int_commas(total_tokens),
+                t.kpi_exact_word
             ),
             hex_color(HEX_TEXT),
         ),
         (
-            "Uncached Input",
+            t.kpi_uncached_input,
             format_tokens_compact(totals.input_tokens),
             format!(
-                "{} of total tokens",
-                format_pct(totals.input_tokens as f64 / total_f)
+                "{} {}",
+                format_pct(totals.input_tokens as f64 / total_f),
+                t.kpi_of_total_tokens
             ),
             hex_color(HEX_SERIES_UNCACHED),
         ),
         (
-            "Cache Read",
+            t.kpi_cache_read,
             format_tokens_compact(totals.cache_read_tokens),
-            format!("Cache hit {}", format_pct(totals.cache_hit_ratio())),
+            format!(
+                "{} {}",
+                t.kpi_cache_hit_label,
+                format_pct(totals.cache_hit_ratio())
+            ),
             hex_color(HEX_SERIES_CACHE),
         ),
         (
-            "Output + Thinking",
+            t.kpi_output_thinking,
             format_tokens_compact(out_plus_think),
             format!(
-                "Out {} · Think {}",
+                "{} {} · {} {}",
+                t.kpi_out_short,
                 format_tokens_compact(totals.output_tokens),
+                t.kpi_think_short,
                 format_tokens_compact(totals.thought_tokens)
             ),
             hex_color(HEX_SERIES_OUTPUT),
         ),
         (
-            "Model Calls",
+            t.kpi_model_calls,
             format_int_commas(totals.request_count),
-            format!("Avg {} tokens / call", format_tokens_compact(avg_per_call)),
+            format!(
+                "{} {} {}",
+                t.kpi_avg_prefix,
+                format_tokens_compact(avg_per_call),
+                t.kpi_per_call_suffix
+            ),
             hex_color(HEX_SERIES_THINKING),
         ),
         (
-            "Est. API Value",
+            t.kpi_est_api_value,
             format!("~{}", format_usd(totals.estimated_cost_usd)),
-            format!("Saved {} via cache", format_usd(totals.cache_savings_usd)),
+            format!(
+                "{} {} {}",
+                t.kpi_saved_prefix,
+                format_usd(totals.cache_savings_usd),
+                t.kpi_via_cache_suffix
+            ),
             hex_color(HEX_YELLOW),
         ),
     ];
@@ -90,7 +116,7 @@ pub(crate) fn render_kpi_section(ui: &mut Ui, totals: &TokenTotals, conversation
     }
 
     ui.add_space(10.0);
-    render_cache_savings_banner(ui, totals);
+    render_cache_savings_banner(ui, totals, lang);
 }
 
 fn render_single_kpi_card(
@@ -129,7 +155,8 @@ fn render_single_kpi_card(
 }
 
 /// Highlight strip showing "Saved by Prompt Caching" USD value and savings ratio.
-fn render_cache_savings_banner(ui: &mut Ui, totals: &TokenTotals) {
+fn render_cache_savings_banner(ui: &mut Ui, totals: &TokenTotals, lang: DashboardLang) {
+    let t = strings(lang);
     let uncached_equiv = totals.estimated_cost_usd + totals.cache_savings_usd;
     let savings_ratio = if uncached_equiv > 0.0 {
         totals.cache_savings_usd / uncached_equiv
@@ -146,16 +173,18 @@ fn render_cache_savings_banner(ui: &mut Ui, totals: &TokenTotals) {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(
-                    RichText::new("Saved by Prompt Caching")
+                    RichText::new(t.savings_banner_title)
                         .size(12.5)
                         .strong()
                         .color(hex_color(HEX_GREEN)),
                 );
                 ui.label(
                     RichText::new(format!(
-                        "{} saved ({} lower than uncached API cost of {})",
+                        "{} {} ({} {} {})",
                         format_usd(totals.cache_savings_usd),
+                        t.savings_banner_saved,
                         format_pct(savings_ratio),
+                        t.savings_banner_lower_than,
                         format_usd(uncached_equiv)
                     ))
                     .size(12.0)

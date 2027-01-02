@@ -31,6 +31,8 @@ pub const COLOR_RING_TRACK: [u8; 4] = [55, 65, 81, 255]; // #374151
 pub const POPUP_FONT_FAMILY: &str = "IBM Plex Sans Thai";
 pub const POPUP_FONT_FALLBACK: &str = "Segoe UI";
 pub const POPUP_TAB_KEYS: [&str; 4] = ["agy", "copilot", "openai", "claude"];
+pub const DASHBOARD_LANG_KEYS: [&str; 2] = ["th", "en"];
+pub const DEFAULT_DASHBOARD_LANG: &str = "th";
 
 pub const HEX_BG: &str = "#1C1C1F";
 pub const HEX_CARD: &str = "#26262B";
@@ -148,6 +150,35 @@ pub fn set_last_popup_tab(tab_key: &str) {
     }
 }
 
+pub fn get_dashboard_lang() -> String {
+    get_dashboard_lang_from(&settings_path())
+}
+
+pub fn get_dashboard_lang_from(path: &Path) -> String {
+    let settings = load_settings_from(path);
+    if let Some(lang) = settings.get("dashboard_lang").and_then(|v| v.as_str()) {
+        let normalized = lang.trim().to_ascii_lowercase();
+        if DASHBOARD_LANG_KEYS.contains(&normalized.as_str()) {
+            return normalized;
+        }
+    }
+    DEFAULT_DASHBOARD_LANG.to_string()
+}
+
+pub fn set_dashboard_lang(lang: &str) {
+    let _ = set_dashboard_lang_to(&settings_path(), lang);
+}
+
+pub fn set_dashboard_lang_to(path: &Path, lang: &str) -> std::io::Result<()> {
+    let normalized = lang.trim().to_ascii_lowercase();
+    if DASHBOARD_LANG_KEYS.contains(&normalized.as_str()) {
+        let mut updates = Map::new();
+        updates.insert("dashboard_lang".to_string(), Value::String(normalized));
+        save_settings_to(path, &updates)?;
+    }
+    Ok(())
+}
+
 /// Keep only the most recent portion of the log file when it would exceed `MAX_LOG_BYTES`.
 pub fn trim_log_if_needed(path: &Path, incoming_bytes: usize) -> std::io::Result<()> {
     let meta = match fs::metadata(path) {
@@ -243,6 +274,24 @@ mod tests {
         let loaded = load_settings_from(&path);
         assert_eq!(loaded.get("font_family").and_then(|v| v.as_str()), Some("Leelawadee UI"));
         assert_eq!(loaded.get("last_tab").and_then(|v| v.as_str()), Some("copilot"));
+
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn dashboard_lang_defaults_to_th_and_persists_valid_values() {
+        let path = temp_file("lang_settings.json");
+        assert_eq!(get_dashboard_lang_from(&path), "th");
+
+        set_dashboard_lang_to(&path, "en").unwrap();
+        assert_eq!(get_dashboard_lang_from(&path), "en");
+
+        // Invalid language is ignored
+        set_dashboard_lang_to(&path, "jp").unwrap();
+        assert_eq!(get_dashboard_lang_from(&path), "en");
+
+        set_dashboard_lang_to(&path, "TH").unwrap();
+        assert_eq!(get_dashboard_lang_from(&path), "th");
 
         let _ = fs::remove_file(&path);
     }

@@ -202,7 +202,6 @@ impl QuotaTrayApp {
                     }
                 }
                 TrayEvent::MenuShowDetails => self.show_popup(ctx),
-                TrayEvent::MenuOpenDashboard => self.open_dashboard(ctx),
                 TrayEvent::MenuRefresh => self.request_refresh(),
                 TrayEvent::MenuOpenSetup => self.open_setup(ctx),
                 TrayEvent::MenuQuit => self.begin_quit(ctx),
