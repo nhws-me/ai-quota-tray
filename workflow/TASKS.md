@@ -2,7 +2,7 @@
 
 ## Pending (P0 / P2)
 ### P0
-- [ ] Phase 3 — เก็บตกจาก ProCheck: อัปเดต `AGENTS.md` (ลบบรรทัดอ้างอิง Python เก่า), อัปเดต `workflow/CONTEXT.md` (เพิ่ม `insights.rs`, `i18n.rs`, `insights_card.rs`, `assets/preview.png`) และ `README.md`, ลบโฟลเดอร์ตกค้าง `__pycache__/` & `tests/__pycache__/`, แล้วรัน `cargo test` + `cargo build --release` และรีสตาร์ทแอปจริง
+*(ว่าง)*
 
 ### P2 (ความเนียนเพิ่มเติม / Nice-to-have)
 - [ ] *(ตัวเลือก)* เพิ่มข้อมูลเวอร์ชัน (`FileDescription`, `ProductName`, `FileVersion`) ลง Properties ของ `.exe` ใน `build.rs`
@@ -12,6 +12,7 @@
 *(ว่าง)*
 
 ## Done (ล่าสุด)
+- [x] Phase 3 — เก็บตกจาก ProCheck: อัปเดต `AGENTS.md` (ลบบรรทัดอ้างอิง Python เก่า), อัปเดต `workflow/CONTEXT.md` (เพิ่ม `insights.rs`, `i18n.rs`, `insights_card.rs`, `assets/preview.png`, และอัปเดตเมนู `win_tray.rs`), อัปเดต `README.md` (เมนูคลิกขวาใหม่, ปุ่ม `TH | EN`, กล่อง `Actionable Insights`), ลบโฟลเดอร์ตกค้าง `__pycache__/`, `tests/__pycache__/` และ `tests/` ที่ว่าง, ผ่าน `cargo test` (45 passed) และ `cargo build --release` (`5.42 MB`, รีสตาร์ท PID `27440` ทำงานปกติ)
 - [x] Phase 2 — สร้าง `src/dashboard_ui/i18n.rs` (383 บรรทัด) เก็บข้อความ Dashboard & Insights ทั้ง TH (ค่าเริ่มต้น) / EN, เพิ่มปุ่มสลับภาษา `TH | EN` บน header bar ใน `src/dashboard_ui/widgets.rs` (382 บรรทัด) บันทึกลง `settings.json` ผ่าน `set_dashboard_lang()`, สร้างการ์ด `คำแนะนำประหยัด Token` / `Actionable Insights` ใน `src/dashboard_ui/insights_card.rs` (357 บรรทัด) เหนือแถว KPI ใน `src/dashboard_ui/mod.rs` (371 บรรทัด) พร้อมปุ่ม `ดูแชท ↗` กรอง `search_query` ใน Conversations Explorer และเคารพ Privacy Mode, เชื่อม i18n ครบทั้ง `kpi.rs` (212), `charts.rs` (370), `ring.rs` (274), `tables.rs` (470), `export.rs` (173) — ทุกไฟล์ ≤ 500 บรรทัด (`cargo check` 0 warnings, `cargo test` 45 passed)
 - [x] Phase 1 — สร้าง `src/analytics/insights.rs` (269 บรรทัด) เชื่อมเข้า `src/analytics/mod.rs` (406 บรรทัด) วิเคราะห์ 3 เรื่อง (แชทบวม >= 2.5x ค่าเฉลี่ย หรือ >= 40 requests, Cache-Hit < 60% พร้อมประมาณ `$` ที่เสียโอกาส, โมเดล/โปรเจ็กต์กินงบสูงสุด) + ฟิลด์ `bloated_chats_today` ใน `TodaySummary`, เพิ่ม `get_dashboard_lang()`/`set_dashboard_lang()` (`dashboard_lang`, default `"th"`) ใน `src/theme.rs` (314 บรรทัด), ตัด `Token Usage Dashboard...` ออกจากเมนูคลิกขวาใน `src/win_tray.rs` (461 บรรทัด) และลบ `MenuOpenDashboard` ใน `src/main.rs` (467 บรรทัด), เพิ่มบรรทัดเตือนภาษาไทยสีส้มใต้แถบสรุป Token ในแท็บ `agy` ของ `src/popup_ui/mod.rs` (478 บรรทัด), เพิ่ม unit tests ใน `src/analytics/tests.rs` (464 บรรทัด) และ `src/theme.rs` (`cargo check` 0 warnings, `cargo test` 41 passed)
 - [x] Phase 4 (Token Dashboard) — สร้าง `src/analytics/worker.rs` (85 บรรทัด) และแยก `src/runtime.rs` (134 บรรทัด) คุมขนาด `src/main.rs` (468 บรรทัด), เชื่อม background scan worker + Dashboard Viewport (`1080×720`) ใน `src/main.rs`, เพิ่มแถบสรุป 1 บรรทัด (`Today: XX.XM (~$X.XX) · Cache XX%` + `Dashboard ↗`) ใต้แท็บ `agy` ใน `src/popup_ui/mod.rs`, เพิ่มเมนูคลิกขวา `Token Usage Dashboard...` ใน `src/win_tray.rs`, ผ่าน `cargo test` (39 passed) และ `cargo build --release` (`5.38 MB`, เปิดใช้งานจริง PID ทำงานปกติ), อัปเดต `workflow/CONTEXT.md` และ `README.md` (ย้ายงานเก่า 11 งานไป `workflow/ARCHIVE.md` ตามกฎ Auto-Archive)
